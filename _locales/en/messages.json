@@ -1,0 +1,26 @@
+{
+  "appName": {
+    "message": "CSE StockFish-19 & Maia-3 Anti-Engine"
+  },
+  "appDesc": {
+    "message": "Human-like chess assistant for Chess.com with Maia-3 policy, Stockfish 19 evaluator, opening book and scoreboard."
+  },
+  "healthMaia": {
+    "message": "Maia-3"
+  },
+  "healthEngine": {
+    "message": "Engine"
+  },
+  "healthClock": {
+    "message": "Clock"
+  },
+  "profileLabel": {
+    "message": "Preset Profile"
+  },
+  "maiaToggle": {
+    "message": "Maia-3 Policy"
+  },
+  "btnExportPgn": {
+    "message": "Export PGN (last game)"
+  }
+}
