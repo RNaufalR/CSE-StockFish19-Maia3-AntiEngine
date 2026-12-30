@@ -157,28 +157,70 @@ function personalBookKey(fen) {
     if (parts.length < 3) return null;
     return `${parts[0]} ${parts[1]} ${parts[2]}`;
 }
-function savePersonalBookProgress(fen, uci) {
+const PERSONAL_BOOK_WEIGHT_CAP = 12; // per-move weight cap: prevents self-reinforcing feedback loops
+function normalizeProfileName(name) {
+    const n = String(name || '').trim().slice(0, 64);
+    return n || 'default';
+}
+function personalBookStorageKey(profileName) {
+    return `personalBook:${normalizeProfileName(profileName)}`;
+}
+function personalBookBucket(profileName) {
+    try {
+        if (!globalThis.__personalBooks || typeof globalThis.__personalBooks !== 'object') globalThis.__personalBooks = {};
+        const key = normalizeProfileName(profileName);
+        if (!globalThis.__personalBooks[key] || typeof globalThis.__personalBooks[key] !== 'object') globalThis.__personalBooks[key] = {};
+        return globalThis.__personalBooks[key];
+    } catch (_) { return {}; }
+}
+function savePersonalBookProgress(fen, uci, profileName) {
     if (!uci || uci.length < 4) return;
     const key = personalBookKey(fen);
     if (!key) return;
-    chrome.storage.local.get(['personalBook'], (r) => {
+    const profile = normalizeProfileName(profileName);
+    const storageKey = personalBookStorageKey(profile);
+    chrome.storage.local.get([storageKey], (r) => {
         try {
-            let pb = (r && r.personalBook && typeof r.personalBook === 'object' && !Array.isArray(r.personalBook)) ? r.personalBook : {};
+            let pb = (r && r[storageKey] && typeof r[storageKey] === 'object' && !Array.isArray(r[storageKey])) ? r[storageKey] : {};
             const cur = pb[key] || {};
-            cur[uci] = (Number(cur[uci]) || 0) + 1;
+            cur[uci] = Math.min(PERSONAL_BOOK_WEIGHT_CAP, (Number(cur[uci]) || 0) + 1);
             pb[key] = cur;
             const keys = Object.keys(pb);
             if (keys.length > 3000) {
                 // LRU-ish trim: drop the first keys inserted
                 for (let i = 0; i < keys.length - 3000; i += 1) delete pb[keys[i]];
             }
-            chrome.storage.local.set({ personalBook: pb });
+            chrome.storage.local.set({ [storageKey]: pb });
+            try {
+                if (!globalThis.__personalBooks || typeof globalThis.__personalBooks !== 'object') globalThis.__personalBooks = {};
+                globalThis.__personalBooks[profile] = pb;
+            } catch (_) {}
         } catch (_) {}
     });
 }
-function pickPersonalBookMove(fen, deterministic) {
-    let pb = null;
-    try { pb = globalThis.__personalBook || null; } catch (_) { pb = null; }
+// Consistent ENGINE_RESPONSE payload for opening-book hits:
+// bestClass/bestLoss must agree with moveMeta[bestMove] (classification 'book', loss null).
+function buildBookEngineResponse(requestId, bookHit) {
+    const moveMeta = (bookHit && bookHit.moveMeta && typeof bookHit.moveMeta === 'object') ? bookHit.moveMeta : {};
+    const bm = bookHit ? moveMeta[bookHit.bestMove] : null;
+    if (bm) { bm.classification = 'book'; bm.loss = null; bm.chessAcc = null; }
+    return {
+        type: 'ENGINE_RESPONSE',
+        requestId,
+        bestMove: bookHit ? bookHit.bestMove : null,
+        bestClass: 'book',
+        bestLoss: null,
+        bestCp: null,
+        bestMate: null,
+        bookHit: true,
+        topMoves: bookHit ? bookHit.topMoves : [],
+        moveMeta,
+        chessAcc: null,
+        engineStats: { depth: 0, nodes: 0, nps: 0, hashfull: 0, time: 0, pvLines: [], bookHit: true }
+    };
+}
+function pickPersonalBookMove(fen, deterministic, profileName) {
+    const pb = personalBookBucket(profileName);
     if (!pb) return null;
     const key = personalBookKey(fen);
     if (!key) return null;
@@ -781,19 +823,45 @@ function handleVerifyBestmove(bestMove, ctx, msg) {
     });
 }
 
-function loadPersonalBook() {
+function loadPersonalBook(profileName) {
+    const profile = normalizeProfileName(profileName);
+    const storageKey = personalBookStorageKey(profile);
     try {
-        chrome.storage.local.get(['personalBook'], (r) => {
-            globalThis.__personalBook = (r && r.personalBook && typeof r.personalBook === 'object') ? r.personalBook : {};
-        });
-        if (chrome.storage && chrome.storage.onChanged) {
-            chrome.storage.onChanged.addListener((changes, area) => {
-                if (area === 'local' && changes.personalBook && changes.personalBook.newValue) {
-                    globalThis.__personalBook = changes.personalBook.newValue;
+        chrome.storage.local.get([storageKey, 'personalBook'], (r) => {
+            try {
+                if (!globalThis.__personalBooks || typeof globalThis.__personalBooks !== 'object') globalThis.__personalBooks = {};
+                let bucket = (r && r[storageKey] && typeof r[storageKey] === 'object' && !Array.isArray(r[storageKey])) ? r[storageKey] : null;
+                if (!bucket && profile === 'default' && r && r.personalBook && typeof r.personalBook === 'object' && !Array.isArray(r.personalBook)) {
+                    bucket = r.personalBook; // legacy (pre-profile) data: migrate once into the default bucket
+                    try { chrome.storage.local.set({ [storageKey]: bucket }); } catch (_) {}
                 }
+                globalThis.__personalBooks[profile] = bucket || {};
+                if (!globalThis.__personalBookLoaded || typeof globalThis.__personalBookLoaded !== 'object') globalThis.__personalBookLoaded = {};
+                globalThis.__personalBookLoaded[profile] = true;
+            } catch (_) {}
+        });
+        if (chrome.storage && chrome.storage.onChanged && !globalThis.__personalBookListener) {
+            globalThis.__personalBookListener = true;
+            chrome.storage.onChanged.addListener((changes, area) => {
+                if (area !== 'local') return;
+                try {
+                    if (!globalThis.__personalBooks || typeof globalThis.__personalBooks !== 'object') globalThis.__personalBooks = {};
+                    for (const key of Object.keys(changes)) {
+                        if (key === 'personalBook' && changes[key] && changes[key].newValue) {
+                            globalThis.__personalBooks['default'] = changes[key].newValue;
+                        } else if (key.startsWith('personalBook:') && changes[key] && changes[key].newValue) {
+                            globalThis.__personalBooks[key.slice('personalBook:'.length)] = changes[key].newValue;
+                        }
+                    }
+                } catch (_) {}
             });
         }
-    } catch (_) { globalThis.__personalBook = {}; }
+    } catch (_) {
+        try {
+            if (!globalThis.__personalBooks || typeof globalThis.__personalBooks !== 'object') globalThis.__personalBooks = {};
+            if (!globalThis.__personalBooks[profile]) globalThis.__personalBooks[profile] = {};
+        } catch (__){}
+    }
 }
 
 function initEngine() {
@@ -1084,6 +1152,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         // token and resolve a stale perft collector immediately instead of hanging it.
         const mySeq = ++analysisSeq;
         if (perftCollector) cancelPerftCollector();
+        const profileName = normalizeProfileName(request.profileName);
+        try {
+            if (!globalThis.__personalBookLoaded || !globalThis.__personalBookLoaded[profileName]) loadPersonalBook(profileName);
+        } catch (_) {}
 
         // If a previous search is still running, discard its upcoming bestmove
         if (isSearching) {
@@ -1125,7 +1197,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             // Personal opening: if the player (or this profile) has repeatedly played a move
             // in this opening position, prefer it — keeps the repertoire consistent per account.
             if (bookHit && !deterministic) {
-                const pMove = pickPersonalBookMove(request.fen, false);
+                const pMove = pickPersonalBookMove(request.fen, false, profileName);
                 if (pMove && bookHit.moveMeta && bookHit.moveMeta[pMove]) {
                     const shuffled = bookHit;
                     shuffled.bestMove = pMove;
@@ -1135,8 +1207,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 }
             }
             if (bookHit) {
-                // Remember the chosen opening move for the personal repertoire (only own opening moves).
-                try { savePersonalBookProgress(request.fen, bookHit.bestMove); } catch (_) {}
+                // Remember the chosen opening move for this profile's personal repertoire.
+                // Per-move weights are capped (PERSONAL_BOOK_WEIGHT_CAP) so repeated book
+                // suggestions cannot indefinitely amplify themselves (feedback loop).
+                try { savePersonalBookProgress(request.fen, bookHit.bestMove, profileName); } catch (_) {}
                 if (activeDebugMode) {
                     console.log('[Solver Debug]', {
                         requestId: activeRequestId,
@@ -1149,27 +1223,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 }
                 // Book moves carry no engine evaluation (cp null), so they are NOT
                 // credited into the accuracy closed loop and reported chessAcc stays null.
-                // (Previously they were forced to 100%, which inflated game accuracy.)
-                const bookAcc = null;
-                if (bookHit.moveMeta && bookHit.moveMeta[bookHit.bestMove]) {
-                    const bm = bookHit.moveMeta[bookHit.bestMove];
-                    bm.loss = null;
-                    bm.chessAcc = null;
-                }
-                chrome.runtime.sendMessage({
-                    type: 'ENGINE_RESPONSE',
-                    requestId: activeRequestId,
-                    bestMove: bookHit.bestMove,
-                    bestClass: 'best',
-                    bestLoss: 0,
-                    bestCp: null,
-                    bestMate: null,
-                    bookHit: true,
-                    topMoves: bookHit.topMoves,
-                    moveMeta: bookHit.moveMeta,
-                    chessAcc: bookAcc,
-                    engineStats: { depth: 0, nodes: 0, nps: 0, hashfull: 0, time: 0, pvLines: [], bookHit: true }
-                }).catch(() => {});
+                // Payload built by buildBookEngineResponse so bestClass/bestLoss agree
+                // with moveMeta[bestMove] ('book' / null).
+                chrome.runtime.sendMessage(buildBookEngineResponse(activeRequestId, bookHit)).catch(() => {});
                 lastBookHitFlag = true;
                 return;
             }
