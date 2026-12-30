@@ -29,6 +29,7 @@ let maiaLastError = null;
 let maiaLastAttemptAt = 0;
 let maiaRetryAt = 0;
 let perftCollector = null;
+let analysisSeq = 0; // bumped per ANALYZE_OFFSCREEN; stale async work checks against it
 let appliedMaiaModel = null;
 let lastBookHitFlag = false;
 // v1.7.6 two-stage calibration state
@@ -233,9 +234,41 @@ async function maiaPolicy(fen, eloSelf, eloOppo, legalUci, topN) {
     return res && Array.isArray(res.moves) ? res.moves : [];
 }
 
-function collectLegalMoves(fen) {
+// Resolve a pending perft collector immediately (used when a newer request supersedes it),
+// instead of leaving the old Promise hanging until its 2.5s timeout.
+function cancelPerftCollector() {
+    if (!perftCollector) return;
+    const stale = perftCollector;
+    perftCollector = null;
+    try { stale.resolve([]); } catch (_) {}
+}
+
+// Build a UCI clock clause with perspective clocks mapped to colors via the side to move.
+// White to move: self -> wtime, opp -> btime. Black to move: self -> btime, opp -> wtime.
+function uciClockClause(clockSelfMs, clockOppMs, incMs, turn) {
+    if (clockSelfMs === null || clockSelfMs === undefined || !isFinite(Number(clockSelfMs))) return '';
+    const self = Math.round(Number(clockSelfMs));
+    const opp = (clockOppMs !== null && clockOppMs !== undefined && isFinite(Number(clockOppMs))) ? Math.round(Number(clockOppMs)) : null;
+    const wtime = turn === 'b' ? opp : self;
+    const btime = turn === 'b' ? self : opp;
+    let clause = '';
+    if (wtime !== null) clause += ` wtime ${wtime}`;
+    if (btime !== null) clause += ` btime ${btime}`;
+    const inc = (incMs !== null && incMs !== undefined && isFinite(Number(incMs)) && Number(incMs) >= 0) ? Math.round(Number(incMs)) : null;
+    if (inc !== null) clause += ` winc ${inc} binc ${inc}`;
+    return clause;
+}
+
+function collectLegalMoves(fen, seqToken) {
     return new Promise((resolve) => {
         if (!engineWorker) { resolve([]); return; }
+        // A previous collector (e.g. from a superseded request) must not hang:
+        // resolve it immediately before installing the new one.
+        if (perftCollector) {
+            const prev = perftCollector;
+            perftCollector = null;
+            try { prev.resolve([]); } catch (_) {}
+        }
         // discard any stale bestmove from a previous search
         if (isSearching) {
             discardBestmoveCount += 1;
@@ -243,13 +276,15 @@ function collectLegalMoves(fen) {
             isSearching = false;
         }
         let done = false;
-        const timer = setTimeout(() => {
-            if (!done) { done = true; perftCollector = null; resolve([]); }
-        }, 2500);
-        perftCollector = {
+        const collector = {
             moves: [],
+            seq: (seqToken !== undefined && seqToken !== null) ? seqToken : null,
             resolve: (moves) => { if (done) return; done = true; clearTimeout(timer); resolve(Array.from(new Set(moves))); }
         };
+        const timer = setTimeout(() => {
+            if (!done) { done = true; if (perftCollector === collector) perftCollector = null; resolve([]); }
+        }, 2500);
+        perftCollector = collector;
         engineWorker.postMessage(`position fen ${fen}`);
         engineWorker.postMessage('go perft 1');
     });
@@ -580,7 +615,8 @@ function startVerification(bestEntry, chosenEntry, chosenMove, ctx) {
         currentMultiPV = 2;
     }
     engineWorker.postMessage(`position fen ${ctx.fen}`);
-    engineWorker.postMessage(`go movetime ${verifyTime} searchmoves ${bestEngineMove} ${chosenMove}${ctx.clockClause || ''}`);
+    // Verification: pure movetime scheme (never mixed with wtime/btime/winc/binc).
+    engineWorker.postMessage(`go movetime ${verifyTime} searchmoves ${bestEngineMove} ${chosenMove}`);
 }
 
 function resetSearchCachesKeepVerify() {
@@ -796,6 +832,12 @@ function initEngine() {
 
             // 0. Perft collection (used to enumerate legal moves for Maia3 policy)
             if (perftCollector) {
+                // Stale collector from a superseded request: resolve [] now, never overwrite new state.
+                if (perftCollector.seq !== null && perftCollector.seq !== undefined && perftCollector.seq !== analysisSeq) {
+                    const stale = perftCollector; perftCollector = null;
+                    try { stale.resolve([]); } catch (_) {}
+                    return;
+                }
                 if (msg.startsWith('bestmove')) {
                     // stale bestmove from a stopped search: consume it so it is not discarded later
                     if (discardBestmoveCount > 0) discardBestmoveCount -= 1;
@@ -961,7 +1003,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     try {
                         await ensureMaia();
                         let moves = legal;
-                        if (!moves || !moves.length) moves = await collectLegalMoves(request.fen);
+                        if (!moves || !moves.length) moves = await collectLegalMoves(request.fen, analysisSeq);
                         if (moves && moves.length) {
                             const elo = Math.round(Number(request.eloSelf || 1500) || 1500);
                             await maiaPolicy(request.fen, elo, elo, moves, 16);
@@ -998,7 +1040,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         engineWorker = null;
         isSearching = false;
         discardBestmoveCount = 0;
-        perftCollector = null;
+        cancelPerftCollector();
         resetSearchCaches();
         lastBookHitFlag = false;
         if (maiaAvailable() && typeof Maia3Engine.dispose === 'function') {
@@ -1038,6 +1080,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         activeSearchFen = request.fen || '';
         activeSearchMode = mode;
         activeThresholds = request.engineOptions?.thresholds || DEFAULT_THRESHOLDS;
+        // New request supersedes any in-flight async work (perft/Maia): bump the sequence
+        // token and resolve a stale perft collector immediately instead of hanging it.
+        const mySeq = ++analysisSeq;
+        if (perftCollector) cancelPerftCollector();
 
         // If a previous search is still running, discard its upcoming bestmove
         if (isSearching) {
@@ -1211,8 +1257,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             else moveTime = budget;
             if (clockSelf < 10000) moveTime = Math.max(100, Math.min(moveTime, 900));
             if (clockSelf < 6000) moveTime = Math.max(80, Math.min(moveTime, Math.max(80, Math.floor(clockSelf * 0.10))));
-            clockClause = ` wtime ${Math.round(clockSelf)}` + (clockOpp !== null ? ` btime ${Math.round(clockOpp)}` : '');
-            if (incMs !== null) clockClause += ` winc ${Math.round(incMs)} binc ${Math.round(incMs)}`;
+            // Map perspective clocks to UCI colors by side to move (from the FEN).
+            const fenTurn = String(request.fen || '').trim().split(/\s+/)[1] === 'b' ? 'b' : 'w';
+            clockClause = uciClockClause(clockSelf, clockOpp, incMs, fenTurn);
         }
         // Blitz-only hard caps: keep thinking within a safe fraction of clock (scaled for
         // the ~0.9s hybrid budget; verification follows the same moveTime automatically).
@@ -1327,7 +1374,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             if (useMaia) {
                 try {
                     let legal = Array.isArray(request.legalUci) && request.legalUci.length ? request.legalUci : null;
-                    if (!legal) legal = await collectLegalMoves(fen);
+                    if (!legal) legal = await collectLegalMoves(fen, mySeq);
+                    if (mySeq !== analysisSeq) return; // superseded while collecting legal moves
                     if (legal && legal.length) {
                         if (mode === 'blitz') {
                             // Blitz uses the same Maia prior as human mode. Keep only a generous
@@ -1349,7 +1397,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 }
             }
             // stale request guard: only run search if this request is still the active one
-            if (reqId && activeRequestId && reqId !== activeRequestId) return;
+            if ((reqId && activeRequestId && reqId !== activeRequestId) || mySeq !== analysisSeq) return;
             if (!engineWorker) {
                 if (reqId) {
                     chrome.runtime.sendMessage({
@@ -1385,7 +1433,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             engineWorker.postMessage(`position fen ${fen}`);
             latestStats.clockSelfMs = clockSelf;
             latestStats.clockOppMs = clockOpp;
-            engineWorker.postMessage(`go movetime ${moveTime}${clockClause}`);
+            // Main search: single consistent time scheme — pure movetime from the
+            // clock-aware budget above (never mixed with wtime/btime/winc/binc).
+            engineWorker.postMessage(`go movetime ${moveTime}`);
             stageCtx = {
                 requestId: reqId,
                 fen,
