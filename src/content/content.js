@@ -377,8 +377,8 @@ function startBoardObserver() {
 
 
         // Narrow selectors only: real board custom elements first (largest wins),
-        // then the two known layout fallbacks. Broad [class*="board-layout"]
-        // matching wrapper elements is intentionally avoided.
+        // then the two known layout fallbacks. Broad board-layout substring
+        // matching (which also catches wrapper elements) is intentionally avoided.
         const preciseBoards = Array.from(document.querySelectorAll('chess-board, wc-chess-board'));
         boardElement = pickLargestBoard(preciseBoards);
         if (!boardElement) {
