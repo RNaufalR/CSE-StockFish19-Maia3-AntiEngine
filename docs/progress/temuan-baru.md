@@ -4,12 +4,12 @@ aku sudah mencoba nya, melawan bot elo 1800. dan kalah, telak. dengan akurasi 75
 [Site "Chess.com"]
 [Date "2026.12.22"]
 [Round "?"]
-[White "PribumiAseli"]
-[Black "Dark Square Knight"]
+[White "<PLAYER>"]
+[Black "<OPPONENT>"]
 [Result "*"]
 [BlackElo "1800"]
 [WhiteElo "2254"]
-[Link "https://www.chess.com/play/computer/Dark-Square-Knight-BOT"]
+[Link ""]
 
 1. f4 e6 {Bot-bot bulan lalu sudah kupenjarakan. Sekarang, saatnya membersihkan
 papan catur.} 2. Nf3 Nc6 {Kamu sudah melakukan kejahatan catur hari ini $2 Jujur $1}

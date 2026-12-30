@@ -1,6 +1,6 @@
 # Minor Update / Patch Review — v1.3.1
 
-Hasil review kode setelah implementasi `update-mingguan.md` (v1.3.0). Semua referensi `file:baris` relatif terhadap root ekstensi: `/storage/emulated/0/arsip/engine catur sukses/expreriment/CSE StockFish-19 Maia-3 Anti-Engine/`.
+Hasil review kode setelah implementasi `update-mingguan.md` (v1.3.0). Semua referensi `file:baris` relatif terhadap root ekstensi: `./`.
 
 ---
 

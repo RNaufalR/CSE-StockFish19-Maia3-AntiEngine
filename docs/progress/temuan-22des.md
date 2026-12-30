@@ -1,18 +1,18 @@
-aku menggunakan auto move, opening book, smart human timing, stealth mode, target akurasi 87%, human elo 3190 di mode human. aku baru mencoba 1 laga dan dalam 1 laga aku menemukan terkadang ketiga kombinasi ini(auto move, opening book, smart human timing, stealth mode) tidak merespon, seperti pada langkah ke 12 (aku menggunakan akun bernama PribumiAseli) dan aku mencoba untuk mereset ketidak responan itu dengan on off kan stealth mode.
+aku menggunakan auto move, opening book, smart human timing, stealth mode, target akurasi 87%, human elo 3190 di mode human. aku baru mencoba 1 laga dan dalam 1 laga aku menemukan terkadang ketiga kombinasi ini(auto move, opening book, smart human timing, stealth mode) tidak merespon, seperti pada langkah ke 12 (aku menggunakan akun bernama <PLAYER>) dan aku mencoba untuk mereset ketidak responan itu dengan on off kan stealth mode.
 
 
 [Event "Live Chess"]
 [Site "Chess.com"]
 [Date "2026.12.22"]
 [Round "?"]
-[White "PribumiAseli"]
-[Black "r4ihan-la"]
+[White "<PLAYER>"]
+[Black "<OPPONENT>"]
 [Result "1-0"]
 [TimeControl "180+2"]
 [WhiteElo "2254"]
 [BlackElo "190"]
-[Termination "PribumiAseli menang dengan skakmat"]
-[Link "https://www.chess.com/game/190409390384"]
+[Termination "<PLAYER> menang dengan skakmat"]
+[Link ""]
 
 1. e4 {[%clk 0:03:02][%timestamp 1]} 1... Nc6 {[%clk 0:03:02][%timestamp 1]} 2.
 Nc3 {[%clk 0:03:01.2][%timestamp 28]} 2... e5 {[%clk 0:03:03.3][%timestamp 7]}
@@ -48,15 +48,15 @@ ini adalah match ku melawan anarchy bot dengan elo 1660. dan setelah aku cek tin
 [Site "Chess.com"]
 [Date "2026.12.22"]
 [Round "?"]
-[White "PribumiAseli"]
-[Black "Anarchy Bot"]
+[White "<PLAYER>"]
+[Black "<OPPONENT>"]
 [Result "1-0"]
 [BlackElo "1660"]
 [WhiteElo "2254"]
 [Termination "dengan skakmat"]
 [ECO "C00"]
 [EndDate "2026.12.22"]
-[Link "https://www.chess.com/game/computer/3287478070"]
+[Link ""]
 
 1. e4 e6 {They didn't teach me how to play chess, so go easy on me okay $2} 2. c4
 Qh4 {Seriously, all they taught me were Reddit memes. I still haven't figured

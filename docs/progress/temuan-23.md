@@ -6,8 +6,8 @@ match 4 aku mendapat akurasi 74.4 (kalah)
 match 1 
 [Site "Chess.com"]
 [Date "2026-12-22"]
-[White "PribumiAseli"]
-[Black "9Gambit99"]
+[White "<PLAYER>"]
+[Black "<OPPONENT>"]
 [Result "1-0"]
 [WhiteElo "1652"]
 [BlackElo "1541"]
@@ -19,8 +19,8 @@ e5 9. Nc3 exf4 10. exf4 O-O 11. Bb2 Nd4 12. Qd3 c5 13. O-O-O Bxf4 14. Rde1 Ne4
 match 2
 [Site "Chess.com"]
 [Date "2026-12-22"]
-[White "PribumiAseli"]
-[Black "varun1812"]
+[White "<PLAYER>"]
+[Black "<OPPONENT>"]
 [Result "1/2-1/2"]
 [WhiteElo "1661"]
 [BlackElo "1701"]
@@ -43,8 +43,8 @@ c2 87. Rxc2 Rxc2 88. Kxc2 1/2-1/2
 match 3
 [Site "Chess.com"]
 [Date "2026-12-23"]
-[White "majdiyasin71"]
-[Black "PribumiAseli"]
+[White "<OPPONENT>"]
+[Black "<PLAYER>"]
 [Result "1/2-1/2"]
 [WhiteElo "1758"]
 [BlackElo "1676"]
@@ -63,8 +63,8 @@ Kb4 61. Kc7 Kxa4 62. Kd6 e5 63. Ke6 g3 64. Kf6 Nh8 65. Kg7 g2 66. Kxh8 g1=Q 1/2-
 match 4
 [Site "Chess.com"]
 [Date "2026-12-23"]
-[White "TheLaughingGame"]
-[Black "PribumiAseli"]
+[White "<OPPONENT>"]
+[Black "<PLAYER>"]
 [Result "1-0"]
 [WhiteElo "1857"]
 [BlackElo "1649"]

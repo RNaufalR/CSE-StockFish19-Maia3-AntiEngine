@@ -5,15 +5,15 @@ aku pakai auto move, stealth mode, opening book, maia-3 policy, smart human timi
 [Site "Chess.com"]
 [Date "2026.12.22"]
 [Round "?"]
-[White "PribumiAseli"]
-[Black "Dark Square Knight"]
+[White "<PLAYER>"]
+[Black "<OPPONENT>"]
 [Result "1-0"]
 [BlackElo "1800"]
 [WhiteElo "2254"]
 [Termination "dengan skakmat"]
 [ECO "A00"]
 [EndDate "2026.12.22"]
-[Link "https://www.chess.com/game/computer/3292353828"]
+[Link ""]
 
 1. d3 e5 {Bot-bot bulan lalu sudah kupenjarakan. Sekarang, saatnya membersihkan
 papan catur.} 2. g3 d5 {Kamu sudah melakukan kejahatan catur hari ini $2 Jujur $1}

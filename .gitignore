@@ -8,3 +8,6 @@ __pycache__/
 manifest.json.bak
 *.zip
 .DS_Store
+# Ekspor PGN mentah lokal (berisi username asli) — jangan pernah commit
+local-pgn/
+*.pgn

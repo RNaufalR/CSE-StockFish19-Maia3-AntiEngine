@@ -6,16 +6,16 @@ Ketiga game yang kumainkan barusan memiliki tingkat akurasi di chessigma sebesar
 [Site "Chess.com"]
 [Date "2026.12.21"]
 [Round "?"]
-[White "Dev_AhmedEmad"]
-[Black "PribumiAseli"]
+[White "<OPPONENT>"]
+[Black "<PLAYER>"]
 [Result "0-1"]
 [TimeControl "180"]
 [WhiteElo "2222"]
 [BlackElo "2254"]
-[Termination "PribumiAseli menang dengan skakmat"]
+[Termination "<PLAYER> menang dengan skakmat"]
 [ECO "A01"]
 [EndTime "13:36:19 GMT+0000"]
-[Link "https://www.chess.com/live/game/190339854500"]
+[Link ""]
 
 1. b3 {[%clk 0:02:58.2][%timestamp 18]} 1... e5 {[%clk 0:02:57.8][%timestamp
 22]} 2. Ba3 {[%clk 0:02:57.5][%timestamp 7]} 2... Bxa3 {[%clk
@@ -69,16 +69,16 @@ Kh1 {[%clk 0:01:36.7][%timestamp 42]} 38... e3 {[%clk 0:01:17.2][%timestamp 23]}
 [Site "Chess.com"]
 [Date "2026.12.21"]
 [Round "?"]
-[White "Ax3m1sz"]
-[Black "PribumiAseli"]
+[White "<OPPONENT>"]
+[Black "<PLAYER>"]
 [Result "0-1"]
 [TimeControl "180"]
 [WhiteElo "2141"]
 [BlackElo "2239"]
-[Termination "PribumiAseli menang karena lawan menyerah"]
+[Termination "<PLAYER> menang karena lawan menyerah"]
 [ECO "C11"]
 [EndTime "13:32:23 GMT+0000"]
-[Link "https://www.chess.com/game/live/190339676312"]
+[Link ""]
 
 1. e4 {[%clk 0:02:59.9][%timestamp 1]} 1... e6 {[%clk 0:02:57.8][%timestamp 22]}
 2. d4 {[%clk 0:02:58][%timestamp 19]} 2... d5 {[%clk 0:02:55.8][%timestamp 20]}
@@ -100,16 +100,16 @@ c3 {[%clk 0:02:30.8][%timestamp 10]} 10... cxd4 {[%clk 0:02:34.7][%timestamp
 [Site "Chess.com"]
 [Date "2026.12.21"]
 [Round "?"]
-[White "SupeRRRieur"]
-[Black "PribumiAseli"]
+[White "<OPPONENT>"]
+[Black "<PLAYER>"]
 [Result "0-1"]
 [TimeControl "120+1"]
 [WhiteElo "1731"]
 [BlackElo "1939"]
-[Termination "PribumiAseli menang dengan skakmat"]
+[Termination "<PLAYER> menang dengan skakmat"]
 [ECO "C42"]
 [EndTime "11:41:42 GMT+0000"]
-[Link "https://www.chess.com/game/live/190330353062?move=0"]
+[Link ""]
 
 1. e4 {[%clk 0:02:00.9][%timestamp 1]} 1... e5 {[%clk 0:01:59.5][%timestamp 15]}
 2. Nf3 {[%clk 0:02:01.3][%timestamp 6]} 2... Nf6 {[%clk 0:01:58.3][%timestamp
