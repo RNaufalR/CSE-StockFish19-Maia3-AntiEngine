@@ -346,6 +346,21 @@ function disableSolver() {
 
 // --- Watchers ---
 
+// Pick the largest plausible board element (avoids mini-board previews / wrappers).
+function pickLargestBoard(candidates) {
+    let best = null;
+    let bestArea = 0;
+    for (const el of candidates || []) {
+        if (!el || typeof el.getBoundingClientRect !== 'function') continue;
+        const r = el.getBoundingClientRect();
+        if (!r || !(r.width > 100) || !(r.height > 100)) continue;
+        const area = r.width * r.height;
+        if (area > bestArea) { bestArea = area; best = el; }
+    }
+    if (best) return best;
+    return (candidates || []).find(b => b !== null) || null;
+}
+
 function startBoardObserver() {
     if (!isEnabled) return;
     if (boardRetryTimer) {
@@ -361,14 +376,15 @@ function startBoardObserver() {
         retryCount++;
 
 
-        const possibleBoards = [
-            document.querySelector('chess-board'),
-            document.querySelector('#board-layout-chessboard'),
-            document.querySelector('.board'),
-            document.querySelector('wc-chess-board'),
-            document.querySelector('[class*="board-layout"]')
-        ];
-        boardElement = possibleBoards.find(b => b !== null);
+        // Narrow selectors only: real board custom elements first (largest wins),
+        // then the two known layout fallbacks. Broad [class*="board-layout"]
+        // matching wrapper elements is intentionally avoided.
+        const preciseBoards = Array.from(document.querySelectorAll('chess-board, wc-chess-board'));
+        boardElement = pickLargestBoard(preciseBoards);
+        if (!boardElement) {
+            const fallbackBoards = Array.from(document.querySelectorAll('#board-layout-chessboard, .board'));
+            boardElement = pickLargestBoard(fallbackBoards);
+        }
 
         if (boardElement) {
             console.log("Solver: ✅ Board Found");
@@ -524,6 +540,7 @@ function stopPoller() {
 // NEW: Detect new game starts (URL pathname change or board element replaced)
 let lastPathname = location.pathname;
 let newGameObserver = null;
+let newGameObserverTimer = null; // debounce/coalesce body-subtree mutation bursts
 
 function forceRestart(resetStats = false) {
     console.log("Solver: 🔄 Restarting...", resetStats ? "(reset stats)" : "(keep stats)");
@@ -626,13 +643,21 @@ function startNewGameDetector() {
         window.addEventListener('popstate', popstateHandler);
     }
 
-    // 3. Re-sync if board DOM element gets detached
+    // 3. Re-sync if board DOM element gets detached.
+    // document.body subtree mutates constantly on chess.com, so coalesce
+    // bursts into one throttled check instead of running per mutation batch.
     if (newGameObserver) newGameObserver.disconnect();
+    if (newGameObserverTimer) { clearTimeout(newGameObserverTimer); newGameObserverTimer = null; }
     newGameObserver = new MutationObserver(() => {
-        if (boardElement && !boardElement.isConnected) {
-            console.log("Solver: Re-syncing detached board...");
-            forceRestart(false);
-        }
+        if (newGameObserverTimer) return;
+        newGameObserverTimer = setTimeout(() => {
+            newGameObserverTimer = null;
+            if (!isEnabled) return;
+            if (boardElement && !boardElement.isConnected) {
+                console.log("Solver: Re-syncing detached board...");
+                forceRestart(false);
+            }
+        }, 500);
     });
 
     newGameObserver.observe(document.body, {
