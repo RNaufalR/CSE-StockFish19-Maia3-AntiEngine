@@ -83,7 +83,7 @@ assert.strictEqual(castlingLost.Q, true);
 
 // 6. Test manifest.json & i18n JSON validity
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
-assert.strictEqual(manifest.version, '1.9.0');
+assert.strictEqual(manifest.version, '1.9.1');
 assert(manifest.permissions.includes('clipboardWrite'), 'clipboardWrite permission required for Copy PGN');
 assert(!manifest.permissions.includes('scripting'), 'Unused scripting permission should be removed');
 JSON.parse(fs.readFileSync(path.join(ROOT, '_locales/en/messages.json'), 'utf8'));

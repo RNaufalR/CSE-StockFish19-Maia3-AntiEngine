@@ -4,6 +4,34 @@
 > - `[opencode / BARISKA PROJECT]` = update & perbaikan yang dikerjakan oleh asisten opencode (audit + patch otomatis).
 > - `[Antigravity]` = update mingguan yang dikerjakan manual via Antigravity.
 
+## v1.9.1 — Perbaikan Menyeluruh fix.md: Bug Kritis, Keamanan, Privasi & Lisensi (2026-12-30) `[opencode / BARISKA PROJECT]`
+
+Eksekusi Bagian 1 `fix.md` (A–E). Bagian 2 (saran refactor besar ala TitanChessEngine) dicatat sebagai roadmap v2.0.0 di `docs/ROADMAP-v2.md` — tidak di-refactor pada rilis ini agar tidak merusak arsitektur Offscreen + Stockfish WASM + Maia-3 yang sudah berjalan.
+
+### Bug kritis & tinggi (fix)
+- `simulateMove`: `dropDelay` kini benar-benar dipakai untuk timeout drop (`computeSimulateTimings`: drop = beginDelay + dragDuration); mouseup tidak lagi bisa mendahului `beginDrag`. Koordinat drag memakai ulang `fromCoords`/`toCoords` (tanpa hitung ganda).
+- `offscreen`: `uciClockClause` memetakan clock perspektif ke `wtime`/`btime` menurut giliran dari FEN (Hitam melangkah -> clockSelf masuk `btime`); pencarian utama & verifikasi memakai skema **pure `go movetime`** (tidak dicampur `wtime`/`btime`/`winc`/`binc`), budget tetap dari clock-aware caps.
+- Race `perftCollector`: token `analysisSeq` per request; collector lama langsung di-resolve `[]` saat tersuperseded/cancel (tidak menggantung 2,5 dtk), async Maia/perft berhenti bila sudah basi.
+- Maia3: tidak ada lagi double-fetch file model ~11 MB (fallback dari error `create`), WebGPU hanya bila bundle mengekspos backend-nya, cache key 4-field FEN, tidak cache hasil legal-list kosong, parameter `topN` tak terpakai dihapus.
+- `personalBook` per-profil (`personalBook:<activeProfile|default>`, migrasi `default` dari key lama sekali jalan), bobot per-langkah di-cap 12 (anti feedback-loop); payload book hit konsisten `bestClass: 'book'` / `bestLoss: null` (`buildBookEngineResponse`).
+- Selektor papan dipersempit (`chess-board`/`wc-chess-board` terbesar via `pickLargestBoard`; fallback hanya `#board-layout-chessboard`/`.board`); `newGameObserver` di-debounce 500 ms; dead key `humanGameTargetAccuracy` dihapus dari service worker.
+- Util bersama: `src/lib/shared/human-utils.js` jadi sumber kanonis (`ACC_DROP_SCALE`, `winPercentForCp`, `chessComAccuracy`, `isPieceSacrifice`); offscreen mendelegasikan ke sana, salinan lokal bundle Stockfish dipertahankan sebagai fallback dan diuji konsistensinya. `resize_icons.py` memakai path relatif `Path(__file__).parent`.
+
+### Keamanan (sec)
+- Render opsi profil popup/options memakai DOM API (`createElement` + `value`/`textContent`) — nama profil dari storage/import tidak lagi masuk `innerHTML`.
+- Import JSON: `sanitizeImportValue` murni & teruji; parsing boolean ketat sehingga string `"false"` untuk `maiaEnabled` tidak truthy; `profiles`/`sessionStats` divalidasi (key & tipe valid, maks 50 profil, nama <=64 char, string <=200, `history` maks 50 entri, PGN <=50rb char).
+
+### Privasi (docs)
+- Seluruh file terlacak dianonimkan: username akun -> `<PLAYER>`, nama lawan di header PGN -> `<OPPONENT>`, `[Link .../<id-game>]` -> `[Link ""]`, path absolut perangkat -> `./`. Keputusan PGN + instruksi `git filter-repo` untuk membersihkan riwayat lama (bila repo jadi publik) ada di `docs/PRIVACY.md`; ekspor PGN mentah (`local-pgn/`, `*.pgn`) kini di-`.gitignore`.
+
+### Lisensi & kebersihan repo (docs/chore)
+- `LICENSE` GPLv3 (teks lengkap + notice project) dan `THIRD_PARTY_NOTICES.md` (Stockfish 19 GPLv3, Maia3-5M AGPL-3.0, onnxruntime-web MIT, atribusi upstream DZ0Phong/Chess-solver-ext, penawaran source code resmi).
+- README: tautan lisensi + rekomendasi memindahkan binary besar (ONNX/WASM) ke Git LFS / GitHub Releases. Fallback versi Options disinkronkan.
+
+### Tes (test)
+- `manifest.json.bak` tidak lagi wajib hadir (assertion kondisional — aman di fresh clone); assertion placeholder dihapus; assertion wtime lama diganti ekspektasi pure-movetime.
+- Bagian 27 baru berisi tes perilaku nyata: pemetaan `wtime`/`btime`, urutan `dropDelay`, sanitasi `maiaEnabled:"false"`, escaping nama profil `<img src=x>` (fake DOM), konsistensi payload book, konsistensi shared-vs-bundle, `pickLargestBoard`, cap/bucket personalBook, `cacheKeyFor` Maia, grep privasi, dan race perft collector. `node tests/run_tests.js` ALL TESTS PASSED (termasuk di clone bersih tanpa `.bak`).
+
 ## v1.9.0 — Human-Like+: Jam, Variasi Alami, Gaya Main, Satpam Mini, Prewarm & Personal Opening (2026-12-24) `[opencode / BARISKA PROJECT]`
 
 Adaptasi ide-ide terbaik dari TitanChess (video/website) ke pipeline hybrid kita — tanpa melepas Stockfish, tanpa model baru.

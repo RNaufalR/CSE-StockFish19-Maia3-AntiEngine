@@ -7,7 +7,7 @@ Ekstensi Chrome (Manifest V3) untuk analisis catur di Chess.com dengan pipeline 
 - **HumanLayer** — kalibrasi akurasi gaya chess.com (closed-loop), anti-blunder, guard mate
 - **Opening book** — 700 posisi / 3.192 langkah + personal opening per profil
 
-> Versi saat ini: **1.9.0** — lihat [`CHANGELOG.md`](CHANGELOG.md) untuk riwayat lengkap.
+> Versi saat ini: **1.9.1** — lihat [`CHANGELOG.md`](CHANGELOG.md) untuk riwayat lengkap.
 > Seluruh dokumen progres (temuan audit, update mingguan) ada di [`docs/progress/`](docs/progress/).
 
 ## Mode
@@ -35,7 +35,7 @@ Ekstensi Chrome (Manifest V3) untuk analisis catur di Chess.com dengan pipeline 
 
 ```
 manifest.json
-CHANGELOG.md          # riwayat versi lengkap (v1.3.0 -> v1.9.0)
+CHANGELOG.md          # riwayat versi lengkap (v1.3.0 -> v1.9.1)
 docs/progress/        # dokumen temuan & update mingguan
 src/
   content/            # observer papan, deteksi giliran/jam, FEN, auto-move (Bezier+promosi), scoreboard
