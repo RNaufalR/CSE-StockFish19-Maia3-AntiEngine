@@ -2773,6 +2773,14 @@ function drawBadge(container, sq, isFlipped, style, isPrimary = true) {
     svg.appendChild(g);
 }
 
+// Pure timing plan for simulateMove: drag must start after the hover delay,
+// and the drop (mouseup) must fire only after beginDrag + the full drag duration.
+function computeSimulateTimings(isFastMode, hoverDelay, dragDuration) {
+    const beginDelay = isFastMode ? 0 : Math.max(0, Number(hoverDelay) || 0);
+    const drag = Math.max(0, Number(dragDuration) || 0);
+    return { beginDelay, dragDuration: drag, dropDelay: beginDelay + drag };
+}
+
 function simulateMove(from, to, isFlipped, ignoredRect, ignoredSquareSize, isFastMode = false, promotionChar = null) {
     // REFRESH COORDINATES: Rect passed from outside is likely stale due to debounce/timeouts
     if (!boardElement) return;
@@ -2970,8 +2978,10 @@ function simulateMove(from, to, isFlipped, ignoredRect, ignoredSquareSize, isFas
     };
 
     // ACTION SEQUENCE (human-like: hover delay -> grab -> curved drag -> drop)
-    const start = getFreshCoords(from);
-    const end0 = getFreshCoords(to);
+    // Reuse the coordinates computed above (fromCoords/toCoords) instead of
+    // recomputing the same squares a second time via getFreshCoords.
+    const start = fromCoords;
+    const end0 = toCoords;
     const dragDistancePixels = Math.hypot(end0.x - start.x, end0.y - start.y);
     const freshRect = boardElement.getBoundingClientRect();
     const isShortMove = dragDistancePixels < (freshRect.width / 8) * 1.5;
@@ -3030,10 +3040,11 @@ function simulateMove(from, to, isFlipped, ignoredRect, ignoredSquareSize, isFas
         });
     };
 
-    (isFastMode ? beginDrag() : setTimeout(beginDrag, hoverDelay));
+    const simTimings = computeSimulateTimings(isFastMode, hoverDelay, dragDuration);
+    if (simTimings.beginDelay > 0) setTimeout(beginDrag, simTimings.beginDelay); else beginDrag();
 
-    // 4. Drop (At Destination)
-    const dropDelay = (isFastMode ? 0 : hoverDelay) + dragDuration;
+    // 4. Drop (At Destination) — must fire after beginDrag + the full drag,
+    // otherwise mouseup can happen before the drag has even started.
     setTimeout(() => {
         const freshEnd = getFreshCoords(to);
         const endX = freshEnd.x;
@@ -3106,7 +3117,7 @@ function simulateMove(from, to, isFlipped, ignoredRect, ignoredSquareSize, isFas
                 setTimeout(tryPromo, 180);
             }
         }, 20);
-    }, dragDuration);
+    }, simTimings.dropDelay);
 }
 
 // --- C-Mode (Combine Mode) ---
