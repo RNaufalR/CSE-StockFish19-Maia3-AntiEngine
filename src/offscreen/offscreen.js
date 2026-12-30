@@ -67,6 +67,53 @@ function loadOpeningBook() {
         .catch(() => {});
 }
 
+let playerProfiles = null;
+function loadPlayerProfiles() {
+    if (playerProfiles) return;
+    fetch('../lib/maia3/player-profiles.json')
+        .then(r => r.ok ? r.json() : null)
+        .then(data => {
+            if (data && typeof data === 'object') {
+                playerProfiles = data;
+                console.log('Player Profiles loaded:', Object.keys(playerProfiles).length, 'profiles');
+            }
+        })
+        .catch(() => {});
+}
+function getPlayerProfile(slug) {
+    return (playerProfiles && slug) ? (playerProfiles[slug] || null) : null;
+}
+function profilePosKey(fen) {
+    return String(fen || '').trim().split(/\s+/).slice(0, 4).join(' ');
+}
+// Blend Maia3 policy with empirical human-move frequencies for this position:
+// blended(m) ∝ maia_p(m) * (emp_p(m) + eps)^beta. Beta is fitted per player on
+// held-out games (tools/chess_dataset/build_profiles.py). With no Maia moves,
+// the empirical prior itself becomes the policy (support data when Maia is
+// unavailable/slow); with no empirical entry or beta=0, Maia is unchanged.
+function blendMaiaWithEmpirical(maiaMoves, empirical, beta) {
+    const b = Number(beta) || 0;
+    const emp = (empirical && typeof empirical === 'object') ? empirical : {};
+    const hasEmp = Object.keys(emp).some(k => Number(emp[k]) > 0);
+    if (!hasEmp || !(b > 0)) return maiaMoves;
+    if (!maiaMoves || !maiaMoves.length) {
+        return Object.entries(emp)
+            .filter(([, p]) => Number(p) > 0)
+            .map(([move, policy]) => ({ move, policy: Number(policy) }))
+            .sort((x, y) => y.policy - x.policy);
+    }
+    const EPS = 0.01;
+    const adjusted = maiaMoves.map(m => ({
+        move: m.move,
+        policy: Math.max(1e-9, Number(m.policy) || 0) * Math.pow((Number(emp[m.move]) || 0) + EPS, b)
+    }));
+    const sum = adjusted.reduce((a, m) => a + m.policy, 0);
+    if (!(sum > 0)) return maiaMoves;
+    for (const m of adjusted) m.policy /= sum;
+    adjusted.sort((x, y) => y.policy - x.policy);
+    return adjusted;
+}
+
 function hashStringToSeed(str) {
     let h = 2166136261 >>> 0;
     for (let i = 0; i < str.length; i += 1) {
@@ -816,6 +863,7 @@ function loadPersonalBook(profileName) {
 
 function initEngine() {
     loadOpeningBook();
+    loadPlayerProfiles();
     loadPersonalBook();
     if (engineWorker) return;
 
@@ -1280,6 +1328,17 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             ? Math.max(0, Math.min(12, Number(opts.gameAccStd))) : null;
         if (accStdOpt !== null) engineWorker.postMessage(`setoption name HumanGameAccStd value ${Math.round(accStdOpt * 10)}`);
         if (opts.style) engineWorker.postMessage(`setoption name HumanStyle value ${opts.style}`);
+        // Player profile (empirical human-move support data): "player-<slug>" styles
+        // carry fitted HumanLayer multipliers; always post them (1000 = neutral reset
+        // when no profile/unknown slug) so a previous profile never leaks across requests.
+        const playerSlug = (opts.style && String(opts.style).indexOf('player-') === 0) ? String(opts.style).slice(7) : null;
+        const playerProfile = playerSlug ? getPlayerProfile(playerSlug) : null;
+        const styleDropMilli = playerProfile ? Math.round((Number(playerProfile.drop_mul) || 1) * 1000) : 1000;
+        const styleTempMilli = playerProfile ? Math.round((Number(playerProfile.temp_mul) || 1) * 1000) : 1000;
+        const stylePolicyMilli = playerProfile ? Math.round((Number(playerProfile.policy_boost) || 1) * 1000) : 1000;
+        engineWorker.postMessage(`setoption name HumanStyleDropMul value ${styleDropMilli}`);
+        engineWorker.postMessage(`setoption name HumanStyleTempMul value ${styleTempMilli}`);
+        engineWorker.postMessage(`setoption name HumanStylePolicyBoost value ${stylePolicyMilli}`);
         const humannessOpt = (opts.humanness !== null && opts.humanness !== undefined && opts.humanness !== '' && isFinite(Number(opts.humanness)))
             ? Math.max(0, Math.min(100, Math.round(Number(opts.humanness)))) : null;
         const rankTauOpt = (opts.rankTau !== null && opts.rankTau !== undefined && opts.rankTau !== '' && isFinite(Number(opts.rankTau)))
@@ -1423,6 +1482,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             searchStage = 'cand';
             resetSearchCaches();
             lastBookHitFlag = false;
+
+            // Player-profile empirical prior: blend real human move frequencies for this
+            // position into the Maia policy (fitted beta per player). Also supplies a
+            // policy when Maia produced none (unavailable/timeout).
+            if (playerProfile) {
+                const emp = playerProfile.position_priors ? playerProfile.position_priors[profilePosKey(fen)] : null;
+                policyMoves = blendMaiaWithEmpirical(policyMoves, emp, playerProfile.beta_empirical_blend);
+            }
 
             // Maia-3 is a human-move PRIOR, not a search filter: Stockfish searches ALL legal
             // moves (restoring full strength); HumanLayer then picks using policy+loss+calibration.
