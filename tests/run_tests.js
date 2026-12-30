@@ -744,3 +744,67 @@ assert(midBand < 0.35, '3-5s band should not dominate the distribution');
     console.log('ALL TESTS PASSED!');
   })().catch((e) => { console.error(e); process.exit(1); });
 }
+
+// 28. v1.10.0: empirical player profiles (human-move support data for Maia3)
+{
+  const profiles = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/lib/maia3/player-profiles.json'), 'utf8'));
+  for (const slug of ['witty_alien', 'masruri', 'gothamchess', 'seanwinshand']) {
+    assert(profiles[slug], 'profile exists: ' + slug);
+    const p = profiles[slug];
+    assert(p.position_priors && typeof p.position_priors === 'object', slug + ' has position_priors');
+    assert(typeof p.beta_empirical_blend === 'number' && p.beta_empirical_blend >= 0, slug + ' beta fitted');
+    assert(typeof p.drop_mul === 'number' && typeof p.temp_mul === 'number', slug + ' style multipliers present');
+    for (const [key, dist] of Object.entries(p.position_priors)) {
+      assert.strictEqual(key.split(' ').length, 4, slug + ' prior key is 4-field FEN: ' + key);
+      const moves = Object.keys(dist);
+      assert(moves.length >= 1 && moves.length <= 5, slug + ' prior has 1-5 moves');
+      for (const mv of moves) assert(/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(mv), slug + ' prior move is UCI: ' + mv);
+      const sum = Object.values(dist).reduce((a, b) => a + b, 0);
+      assert(sum > 0 && sum <= 1.001, slug + ' prior probabilities sane for ' + key);
+    }
+  }
+  assert(Object.keys(profiles.witty_alien.position_priors).length > 1000, 'witty profile has rich priors');
+  assert.strictEqual(profiles.masruri.beta_empirical_blend, 0, 'masruri beta 0 (insufficient validation data)');
+  assert(/low/.test(profiles.masruri.data_quality), 'masruri flagged low data quality');
+
+  // blend behavior (executed, extracted from offscreen)
+  const blendFns = new Function(
+    offscreenCode.match(/function profilePosKey[\s\S]*?\n\}/)[0] + '\n' +
+    offscreenCode.match(/function blendMaiaWithEmpirical[\s\S]*?\n\}/)[0] +
+    '; return { profilePosKey, blendMaiaWithEmpirical };'
+  )();
+  assert.strictEqual(blendFns.profilePosKey('8/8/8/8/8/8/8/8 w - - 12 34'), '8/8/8/8/8/8/8/8 w - -');
+  const maia = [{ move: 'e2e4', policy: 0.4 }, { move: 'd2d4', policy: 0.4 }, { move: 'g1f3', policy: 0.2 }];
+  const noBeta = blendFns.blendMaiaWithEmpirical(maia, { d2d4: 0.9 }, 0);
+  assert.deepStrictEqual(noBeta, maia, 'beta=0 leaves Maia policy unchanged');
+  const noEmp = blendFns.blendMaiaWithEmpirical(maia, null, 1.5);
+  assert.deepStrictEqual(noEmp, maia, 'no empirical entry leaves Maia unchanged');
+  const blended = blendFns.blendMaiaWithEmpirical(maia, { d2d4: 0.9 }, 1.0);
+  assert.strictEqual(blended[0].move, 'd2d4', 'empirical favourite rises to top under blend');
+  assert(Math.abs(blended.reduce((a, m) => a + m.policy, 0) - 1) < 1e-9, 'blended policy sums to 1');
+  const empOnly = blendFns.blendMaiaWithEmpirical([], { e2e4: 0.6, d2d4: 0.4 }, 1.5);
+  assert.strictEqual(empOnly[0].move, 'e2e4', 'empirical-only policy synthesized when Maia empty');
+  // runtime wiring (offscreen applies profile blend + style overrides)
+  assert(/blendMaiaWithEmpirical\(policyMoves, emp, playerProfile\.beta_empirical_blend\)/.test(offscreenCode), 'offscreen blends empirical prior into Maia policy');
+  assert(/HumanStyleDropMul/.test(offscreenCode) && /HumanStyleTempMul/.test(offscreenCode) && /HumanStylePolicyBoost/.test(offscreenCode), 'offscreen posts profile style overrides');
+
+  // HumanLayer accepts player-* styles and numeric overrides (behavioral)
+  const H = makeHumanLayer();
+  H.command('uci', () => {}, false);
+  H.command('setoption name HumanStyle value player-witty_alien', () => {}, false);
+  assert.strictEqual(H.config.style, 'player-witty_alien', 'HumanStyle player-* accepted');
+  H.command('setoption name HumanStyleDropMul value 1051', () => {}, false);
+  assert(Math.abs(H.config.styleDropMulOverride - 1.051) < 1e-9, 'drop override parsed (milliunits)');
+  H.command('setoption name HumanStyleTempMul value 1169', () => {}, false);
+  assert(Math.abs(H.config.styleTempMulOverride - 1.169) < 1e-9, 'temp override parsed');
+  H.command('setoption name HumanStylePolicyBoost value 1150', () => {}, false);
+  assert(Math.abs(H.config.stylePolicyBoostOverride - 1.15) < 1e-9, 'policy boost override parsed');
+
+  // options sanitize accepts player styles, rejects unknown ones
+  const oj2 = fs.readFileSync(path.join(ROOT, 'src/options/options.js'), 'utf8');
+  const san2 = new Function(oj2.slice(oj2.indexOf('function validateImportedProfiles'), oj2.indexOf('function renderStats')) + '; return sanitizeImportValue;')();
+  assert.strictEqual(san2('humanStyle', 'player-gothamchess'), 'player-gothamchess');
+  assert.strictEqual(san2('humanStyle', 'player-nobody'), 'balanced');
+  const oh2 = fs.readFileSync(path.join(ROOT, 'src/options/options.html'), 'utf8');
+  assert(oh2.includes('value="player-witty_alien"') && oh2.includes('value="player-masruri"'), 'options UI offers player profiles');
+}
