@@ -1,0 +1,26 @@
+{
+  "appName": {
+    "message": "CSE StockFish-19 & Maia-3 Anti-Engine"
+  },
+  "appDesc": {
+    "message": "Asisten catur bergaya manusia untuk Chess.com dengan Maia-3 policy, Stockfish 19 evaluator, opening book, dan scoreboard."
+  },
+  "healthMaia": {
+    "message": "Maia-3"
+  },
+  "healthEngine": {
+    "message": "Engine"
+  },
+  "healthClock": {
+    "message": "Jam"
+  },
+  "profileLabel": {
+    "message": "Profil Preset"
+  },
+  "maiaToggle": {
+    "message": "Maia-3 Policy"
+  },
+  "btnExportPgn": {
+    "message": "Ekspor PGN (game terakhir)"
+  }
+}

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>Options — CSE StockFish-19 & Maia-3</title>
+    <style>
+        body { font-family: system-ui, -apple-system, sans-serif; background: #1a1b1e; color: #f1f2f4; margin: 0; padding: 20px; }
+        .wrap { max-width: 680px; margin: 0 auto; }
+        h1 { font-size: 20px; margin: 0 0 16px; color: #f1c40f; }
+        .card { background: #25272c; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+        h2 { font-size: 14px; margin: 0 0 10px; color: #2ecc71; }
+        .row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 13px; }
+        .row input[type="number"], .row input[type="text"] { width: 90px; background: #1a1b1e; color: #fff; border: 1px solid rgba(255,255,255,0.18); border-radius: 6px; padding: 4px 8px; text-align: right; }
+        button { background: #2ecc71; color: #111; font-weight: 700; border: none; border-radius: 6px; padding: 8px 14px; cursor: pointer; margin-right: 8px; }
+        button.secondary { background: #3b3e45; color: #fff; }
+        button.danger { background: #e74c3c; color: #fff; }
+        textarea { width: 100%; height: 90px; background: #1a1b1e; color: #ddd; border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; padding: 8px; box-sizing: border-box; font-family: monospace; font-size: 11px; }
+        #status { margin-top: 8px; font-size: 12px; color: #2ecc71; }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <h1>⚙ Pengaturan Lanjutan — v<span id="ver">1.3.0</span></h1>
+
+        <div class="card">
+            <h2>Parameter Engine (Stockfish)</h2>
+            <div class="row"><span>Threads (1–8)</span><input type="number" id="engineThreads" min="1" max="8" value="1"></div>
+            <div class="row"><span>Hash MB (16–512)</span><input type="number" id="engineHash" min="16" max="512" step="16" value="32"></div>
+            <div class="row"><span>MultiPV Override (kosong = otomatis)</span><input type="number" id="engineMultiPv" min="1" max="20" placeholder="auto"></div>
+            <div class="row"><span>Skill Level (0–20)</span><input type="number" id="engineSkillLevel" min="0" max="20" value="20"></div>
+            <div class="row"><span>Contempt (-100 s/d 100)</span><input type="number" id="engineContempt" min="-100" max="100" value="0"></div>
+        </div>
+
+        <div class="card">
+            <h2>Human Layer & Debug</h2>
+            <div class="row"><span>Human Guardrail (cp, kosong = otomatis)</span><input type="number" id="humanGuardrail" min="5" max="2000" placeholder="auto"></div>
+            <div class="row"><span>Humanness (0–100, kosong = 70)</span><input type="number" id="humanHumanness" min="0" max="100" placeholder="70"></div>
+            <div class="row"><span>Rank Tau (10–500, kosong = 100)</span><input type="number" id="humanRankTau" min="10" max="500" placeholder="100"></div>
+            <div class="row"><span>Temperature (5–500, kosong = 65)</span><input type="number" id="humanTemperature" min="5" max="500" placeholder="65"></div>
+            <div class="row"><span>Error Rate (0–100%, kosong = 0)</span><input type="number" id="humanErrorRate" min="0" max="100" placeholder="0"></div>
+            <div class="row"><span>Maia-3 Policy (ONNX)</span><input type="checkbox" id="maiaEnabled" checked></div>
+            <div class="row"><span>Model Maia-3</span>
+                <select id="maiaModel" style="background:#1a1b1e;color:#fff;border:1px solid rgba(255,255,255,0.18);border-radius:6px;padding:4px 8px;">
+                    <option value="maia3-5m.fp16.onnx">5M (bawaan, 10.7 MB)</option>
+                    <option value="maia3-23m.fp16.onnx">23M (opsional, 45.8 MB — unduh sendiri)</option>
+                    <option value="maia3-79m.fp16.onnx">79M (opsional, 156 MB — unduh sendiri)</option>
+                </select>
+            </div>
+            <div class="row"><span>Book ikut kalibrasi akurasi</span><input type="checkbox" id="bookRespectCalibration" checked></div>
+            <div class="row"><span>Anti-Engine Bias</span><input type="checkbox" id="humanAntiEngine" checked></div>
+            <div class="row"><span>Hindari Best Move Engine (hard)</span><input type="checkbox" id="humanAvoidBest" checked></div>
+            <div class="row"><span>Hindari Top-N Engine (0–5)</span><input type="number" id="humanAvoidTopN" min="0" max="5" value="1"></div>
+            <div class="row"><span>Kuota Best Move (%) (0 = tidak pernah)</span><input type="number" id="humanBestCapPercent" min="0" max="100" value="0"></div>
+            <div class="row"><span>Move Time Override (ms, kosong = per mode)</span><input type="number" id="humanMoveTime" min="100" max="15000" placeholder="auto"></div>
+            <div class="row"><span>Deterministik (seed per FEN)</span><input type="checkbox" id="deterministicMode"></div>
+            <div class="row"><span>Debug Mode (log FEN/depth/bookHit)</span><input type="checkbox" id="debugMode"></div>
+        </div>
+
+        <div class="card">
+            <h2>Profil Preset</h2>
+            <div class="row"><span>Pilih profil tersimpan</span>
+                <select id="profileSelect" style="background:#1a1b1e;color:#fff;border:1px solid rgba(255,255,255,0.18);border-radius:6px;padding:4px 8px;"><option value="">— pilih —</option></select>
+            </div>
+            <div class="row"><span>Nama profil baru</span><input type="text" id="profileName" placeholder="mis. Bullet Stealth" style="width:180px;"></div>
+            <div style="margin-top:8px;">
+                <button id="saveProfileBtn" type="button">Simpan Profil Saat Ini</button>
+                <button id="applyProfileBtn" type="button" class="secondary">Terapkan Profil</button>
+                <button id="deleteProfileBtn" type="button" class="danger">Hapus Profil</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Threshold Klasifikasi (centipawn loss)</h2>
+            <div class="row"><span>Excellent (&lt;)</span><input type="number" id="thrExcellent" min="1" max="100" value="15"></div>
+            <div class="row"><span>Good (&lt;)</span><input type="number" id="thrGood" min="5" max="150" value="35"></div>
+            <div class="row"><span>Inaccuracy (&lt;)</span><input type="number" id="thrInaccuracy" min="15" max="250" value="60"></div>
+            <div class="row"><span>Mistake (&lt;)</span><input type="number" id="thrMistake" min="50" max="500" value="150"></div>
+        </div>
+
+        <div class="card">
+            <h2>Statistik Sesi Persisten</h2>
+            <div id="statsSummary" style="font-size:13px;line-height:1.5;color:#cfd3da;">Memuat...</div>
+            <div id="statsChart" style="margin-top:10px;display:flex;align-items:flex-end;gap:3px;height:80px;background:#1a1b1e;border:1px solid rgba(255,255,255,0.1);border-radius:6px;padding:6px;overflow-x:auto;"></div>
+            <div id="statsHistory" style="margin-top:8px;font-size:12px;color:#9aa1ac;max-height:140px;overflow:auto;"></div>
+            <div style="margin-top:10px;">
+                <button id="resetStatsBtn" class="danger">Reset Statistik Sesi</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Ekspor / Impor Pengaturan</h2>
+            <button id="saveBtn">Simpan Pengaturan</button>
+            <button id="exportBtn" class="secondary">Export JSON</button>
+            <button id="exportPgnBtn" class="secondary">Export PGN (game terakhir)</button>
+            <button id="importBtn" class="secondary">Import JSON</button>
+            <textarea id="jsonArea" style="margin-top:10px;" placeholder="JSON pengaturan akan muncul di sini..."></textarea>
+            <div id="status"></div>
+        </div>
+    </div>
+    <script src="options.js"></script>
+</body>
+</html>
