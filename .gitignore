@@ -1,0 +1,10 @@
+/Prompt.md
+launcher.py
+__pycache__/
+*.pyc
+.DS_Store
+*.log
+*.bak
+manifest.json.bak
+*.zip
+.DS_Store
