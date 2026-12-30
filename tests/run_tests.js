@@ -276,7 +276,6 @@ assert(midBand < 0.35, '3-5s band should not dominate the distribution');
   }
   assert(cnt.b2b3 > 80, 'Maia3 policy should steer most picks to b2b3, got ' + JSON.stringify(cnt));
   assert(H.config.maiaPolicy && H.config.maiaPolicy.b2b3 === 0.9, 'MaiaPolicy should be parsed into config');
-  assert(typeof Maia3Engine !== 'undefined' || true, 'placeholder');
 }
 
 
@@ -312,7 +311,8 @@ assert(midBand < 0.35, '3-5s band should not dominate the distribution');
   const offsrc = fs.readFileSync(path.join(ROOT, 'src/offscreen/offscreen.js'), 'utf8');
   assert(/bookRespectCalibration/.test(offsrc), 'bookRespectCalibration option should exist');
   assert(/skipBookForCalibration/.test(offsrc), 'book should be skipped when calibration active');
-  assert(/wtime \$\{Math.round\(clockSelf\)\}/.test(offsrc), 'go command should include wtime');
+  assert(!/go movetime [^`]*wtime/.test(offsrc), 'go commands must use pure movetime (no wtime mixing)');
+  assert(/uciClockClause\(clockSelf, clockOpp, incMs, fenTurn\)/.test(offsrc), 'clock clause mapped by side to move');
   assert(/HumanClockSelf/.test(offsrc), 'offscreen should send HumanClockSelf');
   assert(/CALIB_MULTIPV = 10/.test(offsrc), 'calibration uses MultiPV 10');
   assert(!/searchmoves \+ union/.test(offsrc), 'Maia must not restrict Stockfish searchmoves (full strength)');
@@ -503,9 +503,13 @@ assert(midBand < 0.35, '3-5s band should not dominate the distribution');
   // (f) options accuracy aligned with scoreboard (history mean)
   const oj = fs.readFileSync(path.join(ROOT, 'src/options/options.js'), 'utf8');
   assert(/histAcc\.length/.test(oj) && /histAcc\.reduce/.test(oj), 'options renders mean chess.com accuracy from history');
-  // (g) manifest backup synced with current manifest, popup badge version current
-  const bak = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json.bak'), 'utf8'));
-  assert.strictEqual(bak.version, manifest.version, 'manifest.json.bak version synced');
+  // (g) manifest backup synced with current manifest (only when present; it is
+  // gitignored, so a fresh clone legitimately has no .bak file), popup badge current
+  const bakPath = path.join(ROOT, 'manifest.json.bak');
+  if (fs.existsSync(bakPath)) {
+    const bak = JSON.parse(fs.readFileSync(bakPath, 'utf8'));
+    assert.strictEqual(bak.version, manifest.version, 'manifest.json.bak version synced (when present)');
+  }
   const ph = fs.readFileSync(path.join(ROOT, 'src/popup/popup.html'), 'utf8');
   assert(!/Version 1\.3\.0/.test(ph), 'stale popup version text removed');
 }
@@ -539,4 +543,204 @@ assert(midBand < 0.35, '3-5s band should not dominate the distribution');
   // delay increment awareness
   assert(/function getTimeContext/.test(csrc) && /incMs \* 1\.5/.test(csrc), 'delay uses increment');
 }
-console.log('ALL TESTS PASSED!');
+// 27. fix.md A5: behavioral tests (executed functions, not only source regex)
+{
+  const osrc = fs.readFileSync(path.join(ROOT, 'src/offscreen/offscreen.js'), 'utf8');
+  const oj = fs.readFileSync(path.join(ROOT, 'src/options/options.js'), 'utf8');
+  const pj = fs.readFileSync(path.join(ROOT, 'src/popup/popup.js'), 'utf8');
+  const msrc = fs.readFileSync(path.join(ROOT, 'src/lib/maia3/maia3-engine.js'), 'utf8');
+
+  // (a) wtime/btime mapping by side to move
+  const uciClockClause = new Function(offscreenCode.match(/function uciClockClause[\s\S]*?\n\}/)[0] + '; return uciClockClause;')();
+  assert.strictEqual(uciClockClause(60000, 70000, 2000, 'w'), ' wtime 60000 btime 70000 winc 2000 binc 2000', 'white to move: self=wtime');
+  assert.strictEqual(uciClockClause(60000, 70000, 2000, 'b'), ' wtime 70000 btime 60000 winc 2000 binc 2000', 'black to move: self=btime');
+  assert.strictEqual(uciClockClause(5000, null, null, 'b'), ' btime 5000', 'black to move, opp unknown');
+  assert.strictEqual(uciClockClause(null, 70000, 1000, 'w'), '', 'no self clock -> empty clause');
+  assert(!/go movetime [^`]*\bwtime\b/.test(osrc) && !/searchmoves [^`]*\bwtime\b/.test(osrc), 'go commands use pure movetime');
+
+  // (b) simulateMove timing plan: drop only after begin + full drag
+  const computeSimulateTimings = new Function(contentCode.match(/function computeSimulateTimings[\s\S]*?\n\}/)[0] + '; return computeSimulateTimings;')();
+  const tNormal = computeSimulateTimings(false, 120, 300);
+  assert.strictEqual(tNormal.beginDelay, 120);
+  assert.strictEqual(tNormal.dropDelay, 420);
+  assert(tNormal.dropDelay >= tNormal.beginDelay + tNormal.dragDuration, 'dropDelay >= hover + drag');
+  const tFast = computeSimulateTimings(true, 120, 30);
+  assert.strictEqual(tFast.beginDelay, 0);
+  assert.strictEqual(tFast.dropDelay, 30);
+  assert(/simTimings\.dropDelay/.test(contentCode), 'drop scheduled with simTimings.dropDelay');
+
+  // (c) import sanitization behavior
+  const sanitizeSlice = oj.slice(oj.indexOf('function validateImportedProfiles'), oj.indexOf('function renderStats'));
+  const sanitizers = new Function(sanitizeSlice + '; return { sanitizeImportValue, validateImportedProfiles, validateImportedSessionStats };')();
+  assert.strictEqual(sanitizers.sanitizeImportValue('maiaEnabled', 'false'), false, 'string "false" must not be truthy');
+  assert.strictEqual(sanitizers.sanitizeImportValue('maiaEnabled', 'true'), true);
+  assert.strictEqual(sanitizers.sanitizeImportValue('maiaEnabled', undefined), true);
+  const profs = sanitizers.validateImportedProfiles({ '  My Profile  ': { humanElo: 2000, evilKey: 'x', nested: { a: 1 }, speedMode: 'blitz' }, bad: 'notobject', '': { humanElo: 1 } });
+  assert(profs && profs['My Profile'] && profs['My Profile'].humanElo === 2000 && profs['My Profile'].speedMode === 'blitz', 'valid profile keys kept');
+  assert(!('evilKey' in profs['My Profile']) && !('nested' in profs['My Profile']), 'unknown/object profile values dropped');
+  assert(!profs.bad && !profs[''], 'malformed profiles dropped');
+  const manyHist = Array.from({ length: 80 }, (_, i) => ({ date: '2026-01-01T00:00:00Z', moves: 10, ranked: 5, acpl: 20, acc: i % 2 ? 150 : 88, counts: { best: 5, evil: 9 }, phases: { opening: { moves: 2, acpl: 10 } }, pgn: '1. e4' }));
+  const stats = sanitizers.validateImportedSessionStats({ games: -5, moves: 'x', rankedMoves: 3, totalLoss: 999, counts: { best: 2 }, history: manyHist });
+  assert.strictEqual(stats.games, 0);
+  assert.strictEqual(stats.moves, 0);
+  assert.strictEqual(stats.history.length, 50, 'history capped at 50');
+  assert.strictEqual(stats.history[0].acc, 88, 'history keeps last 50 games (index 30)');
+  assert.strictEqual(stats.history[1].acc, 100, 'acc clamped to 100');
+  assert(!('evil' in stats.history[0].counts), 'unknown count keys dropped');
+
+  // (d) profile option rendering uses textContent (fake DOM, no HTML injection)
+  const fakeSelect = () => ({
+    value: '', children: [], _html: null,
+    set innerHTML(v) { this._html = v; if (v === '') this.children = []; },
+    get innerHTML() { return this._html; },
+    appendChild(c) { this.children.push(c); }
+  });
+  const fakeDocument = { createElement: (tag) => ({ tagName: tag.toUpperCase(), value: '', textContent: '' }) };
+  const evilName = '<img src=x onerror=alert(1)>';
+  const optSel = fakeSelect();
+  const renderProfilesFn = new Function('$', 'document', oj.match(/function renderProfiles[\s\S]*?\n    \}/)[0] + '; return renderProfiles;')(() => optSel, fakeDocument);
+  renderProfilesFn({ [evilName]: {} });
+  assert.strictEqual(optSel.children.length, 2, 'placeholder + one profile option');
+  assert.strictEqual(optSel.children[1].textContent, evilName, 'profile name stored as text');
+  assert(!String(optSel.innerHTML || '').includes('<img'), 'innerHTML never contains profile markup');
+  const popSel = fakeSelect();
+  const renderPopFn = new Function('profileSelect', 'document', pj.match(/function renderProfileOptions[\s\S]*?\n    \}/)[0] + '; return renderProfileOptions;')(popSel, fakeDocument);
+  renderPopFn({ [evilName]: {} });
+  assert.strictEqual(popSel.children[1].textContent, evilName, 'popup profile name stored as text');
+
+  // (e) opening-book payload consistency
+  const buildBook = new Function(offscreenCode.match(/function buildBookEngineResponse[\s\S]*?\n\}/)[0] + '; return buildBookEngineResponse;')();
+  const payload = buildBook('req1', { bestMove: 'e2e4', topMoves: ['e2e4', 'd2d4'], moveMeta: { e2e4: { classification: 'best', loss: 0, cp: null, mate: null, chessAcc: 100, bookHit: true } } });
+  assert.strictEqual(payload.bestClass, 'book');
+  assert.strictEqual(payload.bestLoss, null);
+  assert.strictEqual(payload.moveMeta.e2e4.classification, 'book');
+  assert.strictEqual(payload.moveMeta.e2e4.loss, null);
+
+  // (f) shared utils vs stockfish bundle copies: identical behavior
+  const sharedCode = fs.readFileSync(path.join(ROOT, 'src/lib/shared/human-utils.js'), 'utf8');
+  new Function(sharedCode)();
+  const U = globalThis.ChessHumanUtils;
+  assert(U && U.ACC_DROP_SCALE === 2.7, 'shared utils loaded');
+  assert(/human-utils\.js/.test(fs.readFileSync(path.join(ROOT, 'src/offscreen/offscreen.html'), 'utf8')), 'offscreen.html loads shared utils first');
+  const sfCode = fs.readFileSync(path.join(ROOT, 'src/lib/stockfish/stockfish.js'), 'utf8');
+  const sfSlice = (from, to) => sfCode.slice(sfCode.indexOf(from), sfCode.indexOf(to, sfCode.indexOf(from)));
+  const sfUtils = new Function(
+    'function clamp(v,a,b){return Math.min(b,Math.max(a,v));} var ACC_DROP_SCALE=2.7;' +
+    sfSlice('function isUciMove', 'function mateToCp') +
+    sfSlice('function winPercentForCp', 'function chessComAccuracy') +
+    sfSlice('function chessComAccuracy', 'function choose()') +
+    sfSlice('function isPieceSacrifice', 'function computeMaiaPrior') +
+    '; return { winPercentForCp, chessComAccuracy, isPieceSacrifice };'
+  )();
+  for (const cp of [-100000, -1000, -100, 0, 37, 100, 900, 100000]) {
+    assert(Math.abs(U.winPercentForCp(cp) - sfUtils.winPercentForCp(cp)) < 1e-9, 'win% consistent for cp=' + cp);
+  }
+  for (const [x, y] of [[100, 0], [0, -300], [600, 500], [20, 20], [null, 5], [5, null]]) {
+    const a = U.chessComAccuracy(x, y), b = sfUtils.chessComAccuracy(x, y);
+    assert(a === b, 'accuracy consistent for ' + x + ',' + y);
+  }
+  const sacCases = [
+    ['8/8/3p4/4p3/8/5N2/8/8 w - - 0 1', 'f3e5'],
+    ['8/8/8/4p3/8/5N2/8/8 w - - 0 1', 'f3e5'],
+    ['4k3/8/8/4p3/8/8/8/4Q3 w - - 0 1', 'e1e5'],
+    ['rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 'e2e4']
+  ];
+  for (const [fen, mv] of sacCases) {
+    assert.strictEqual(U.isPieceSacrifice(fen, mv), sfUtils.isPieceSacrifice(fen, mv), 'sacrifice consistent: ' + mv + ' @ ' + fen);
+  }
+  assert.strictEqual(U.isPieceSacrifice(sacCases[0][0], sacCases[0][1]), true, 'defended knight capture is a sacrifice');
+  assert.strictEqual(U.isPieceSacrifice(sacCases[1][0], sacCases[1][1]), false, 'undefended knight capture is not');
+
+  // (g) board picker chooses the largest valid board
+  const pickLargestBoard = new Function(contentCode.match(/function pickLargestBoard[\s\S]*?\n\}/)[0] + '; return pickLargestBoard;')();
+  const fakeEl = (w, h) => ({ getBoundingClientRect: () => ({ width: w, height: h }) });
+  const big = fakeEl(800, 800), small = fakeEl(200, 200), tiny = fakeEl(50, 50);
+  assert.strictEqual(pickLargestBoard([small, big, tiny]), big);
+  assert.strictEqual(pickLargestBoard([tiny]), tiny, 'fallback: first non-null when none are board-sized');
+  assert.strictEqual(pickLargestBoard([null, undefined]), null);
+  assert.strictEqual(pickLargestBoard([]), null);
+  assert(!/\[class\*="board-layout"\]/.test(contentCode.slice(contentCode.indexOf('function startBoardObserver'), contentCode.indexOf('function startMoveListObserver'))), 'no broad board-layout selector');
+
+  // (h) personal book: per-profile buckets + weight cap (fake chrome.storage)
+  const pbStore = {};
+  const fakeChrome = { storage: { local: {
+    get(keys, cb) { const r = {}; for (const k of keys) if (k in pbStore) r[k] = pbStore[k]; cb(r); },
+    set(obj, cb) { Object.assign(pbStore, obj); if (cb) cb(); }
+  } } };
+  const pbSlice = offscreenCode.slice(offscreenCode.indexOf('function personalBookKey'), offscreenCode.indexOf('function maiaAvailable()'));
+  const pbApi = new Function('chrome', pbSlice + '; return { savePersonalBookProgress, pickPersonalBookMove, normalizeProfileName, personalBookStorageKey };')(fakeChrome);
+  const pbFen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e3 0 1';
+  for (let i = 0; i < 20; i++) pbApi.savePersonalBookProgress(pbFen, 'e4e5', 'ProfileA');
+  const pbKey = pbApi.personalBookStorageKey('ProfileA');
+  assert.strictEqual(pbKey, 'personalBook:ProfileA');
+  assert.strictEqual(pbStore[pbKey]['rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq'][Object.keys(pbStore[pbKey])[0] ? 'e4e5' : 'e4e5'] !== undefined, true);
+  const pbPosKey = Object.keys(pbStore[pbKey])[0];
+  assert.strictEqual(pbStore[pbKey][pbPosKey].e4e5, 12, 'per-move weight capped at 12');
+  assert.strictEqual(pbApi.pickPersonalBookMove(pbFen, true, 'ProfileA'), 'e4e5');
+  assert.strictEqual(pbApi.pickPersonalBookMove(pbFen, true, 'ProfileB'), null, 'other profile bucket is separate/empty');
+  pbApi.savePersonalBookProgress(pbFen, 'd2d4', 'ProfileB');
+  assert.strictEqual(pbApi.pickPersonalBookMove(pbFen, true, 'ProfileB'), 'd2d4');
+  assert.strictEqual(pbApi.normalizeProfileName(''), 'default');
+  assert.strictEqual(pbApi.normalizeProfileName('  x'.repeat(40)).length, 64, 'profile name trimmed/capped');
+
+  // (i) Maia3 engine: cache key behavior + no double fetch / webgpu gating (source)
+  const vm = require('vm');
+  const maiaCtx = { console, setTimeout, clearTimeout, URL, Promise, Map, Float32Array };
+  vm.createContext(maiaCtx);
+  vm.runInContext(msrc, maiaCtx);
+  const ME = maiaCtx.Maia3Engine;
+  assert(ME && typeof ME.cacheKeyFor === 'function', 'Maia3Engine.cacheKeyFor exposed');
+  assert.strictEqual(
+    ME.cacheKeyFor('8/8/8/8/8/8/8/8 w - - 0 1', 1500, 1500),
+    ME.cacheKeyFor('8/8/8/8/8/8/8/8 w - - 37 21', 1500, 1500),
+    'cache key ignores halfmove/fullmove counters (transpositions share cache)'
+  );
+  assert.notStrictEqual(
+    ME.cacheKeyFor('8/8/8/8/8/8/8/8 w - - 0 1', 1500, 1500),
+    ME.cacheKeyFor('8/8/8/8/8/8/8/8 b - - 0 1', 1500, 1500),
+    'cache key differs by side to move'
+  );
+  assert(!/await fetch\(modelUrl\)/.test(msrc), 'model file is not pre-fetched (no double download)');
+  assert(/O\.env\.webgpu/.test(msrc), 'WebGPU gated on bundle support (O.env.webgpu)');
+  assert(/function predictCached\(fen, eloSelf, eloOppo, legalUciList\)/.test(msrc), 'predictCached has no unused topN parameter');
+  assert(/method: 'HEAD'/.test(msrc), 'ORT glue checked with HEAD');
+
+  // (j) privacy: no banned strings in tracked text files
+  const bannedNeedles = ['Pribumi' + 'Aseli', '/storage/' + 'emulated', 'e:/' + 'Hoc_Code'];
+  const gameLinkRe = /chess\.com\/(game|live\/game|play\/computer)\/\d/;
+  const offenders = [];
+  const walk = (dir) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (ent.name === '.git' || ent.name === 'node_modules') continue;
+      const p = path.join(dir, ent.name);
+      if (ent.isDirectory()) { walk(p); continue; }
+      if (!/\.(md|js|html|json|py|css)$/i.test(ent.name)) continue;
+      const txt = fs.readFileSync(p, 'utf8');
+      for (const n of bannedNeedles) if (txt.includes(n)) offenders.push(p + ' :: ' + n);
+      if (gameLinkRe.test(txt)) offenders.push(p + ' :: chess.com game link with id');
+    }
+  };
+  walk(ROOT);
+  assert.deepStrictEqual(offenders, [], 'privacy grep must be clean: ' + offenders.join('; '));
+
+  // (k) options version fallback synced with manifest
+  const oh = fs.readFileSync(path.join(ROOT, 'src/options/options.html'), 'utf8');
+  assert(oh.includes('id="ver">' + manifest.version + '<'), 'options.html version fallback matches manifest');
+
+  // (l) perft race (async): stale collector resolves [] immediately
+  (async () => {
+    const perftSlice = offscreenCode.slice(offscreenCode.indexOf('function cancelPerftCollector'), offscreenCode.indexOf('function normalizeThresholds'));
+    const fakeWorker = { postMessage: () => {} };
+    const api = new Function('fakeWorker',
+      'let engineWorker = fakeWorker, perftCollector = null, isSearching = false, discardBestmoveCount = 0, analysisSeq = 2;\n' +
+      perftSlice +
+      '; return { collectLegalMoves, cancelPerftCollector };')(fakeWorker);
+    const withTimeout = (p, ms) => Promise.race([p, new Promise(res => setTimeout(() => res('__hang__'), ms))]);
+    const p1 = api.collectLegalMoves('fen-one', 1);
+    const p2 = api.collectLegalMoves('fen-two', 2);
+    assert.deepStrictEqual(await withTimeout(p1, 300), [], 'superseded perft collector resolves [] immediately (no 2.5s hang)');
+    api.cancelPerftCollector();
+    assert.deepStrictEqual(await withTimeout(p2, 300), [], 'cancelPerftCollector resolves pending collector []');
+    console.log('ALL TESTS PASSED!');
+  })().catch((e) => { console.error(e); process.exit(1); });
+}
