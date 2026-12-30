@@ -412,7 +412,19 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!profileSelect) return;
         const current = profileSelect.value;
         const names = Object.keys(profiles || {});
-        profileSelect.innerHTML = '<option value="">— pilih —</option>' + names.map(n => `<option value="${n.replace(/"/g, '&quot;')}">${n}</option>`).join('');
+        // DOM API only: profile names come from storage/imports and must never
+        // be interpolated into innerHTML (XSS via names like <img src=x ...>).
+        profileSelect.innerHTML = '';
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = '— pilih —';
+        profileSelect.appendChild(placeholder);
+        for (const name of names) {
+            const opt = document.createElement('option');
+            opt.value = name;
+            opt.textContent = name;
+            profileSelect.appendChild(opt);
+        }
         if (current && names.includes(current)) profileSelect.value = current;
     }
 

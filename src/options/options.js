@@ -35,6 +35,148 @@ document.addEventListener('DOMContentLoaded', () => {
         'deterministicMode', 'debugMode', 'classThresholds'
     ];
 
+    // --- Import sanitization (pure, testable) ---
+    // Only allow known profile keys with primitive values; cap profile count,
+    // name length, and string sizes so a crafted import cannot bloat storage.
+    function validateImportedProfiles(v) {
+        if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+        const ALLOWED_PROFILE_KEYS = new Set([
+            'engineThreads', 'engineHash', 'engineMultiPv', 'engineSkillLevel', 'engineContempt',
+            'humanGuardrail', 'humanHumanness', 'humanRankTau', 'humanTemperature', 'humanAntiEngine',
+            'humanAvoidBest', 'humanAvoidTopN', 'humanBestCapPercent', 'humanErrorRate', 'humanMoveTime',
+            'humanTargetAccuracy', 'humanElo', 'maiaEnabled', 'maiaModel', 'bookRespectCalibration',
+            'humanStyle', 'humanGameAccStd', 'speedMode', 'minDelay', 'maxDelay', 'openingBookEnabled',
+            'smartTimingEnabled', 'deterministicMode', 'debugMode', 'classThresholds'
+        ]);
+        const clean = {};
+        let count = 0;
+        for (const [rawName, rawProfile] of Object.entries(v)) {
+            if (count >= 50) break;
+            const name = String(rawName || '').trim().slice(0, 64);
+            if (!name) continue;
+            if (!rawProfile || typeof rawProfile !== 'object' || Array.isArray(rawProfile)) continue;
+            const prof = {};
+            for (const [k, val] of Object.entries(rawProfile)) {
+                if (!ALLOWED_PROFILE_KEYS.has(k)) continue;
+                if (val === null || typeof val === 'number' || typeof val === 'boolean') prof[k] = val;
+                else if (typeof val === 'string') prof[k] = val.slice(0, 200);
+            }
+            clean[name] = prof;
+            count += 1;
+        }
+        return Object.keys(clean).length ? clean : undefined;
+    }
+
+    function validateImportedSessionStats(v) {
+        if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+        const numOr = (x, d) => { const n = Number(x); return isFinite(n) ? n : d; };
+        const nonNeg = (x, d) => Math.max(0, numOr(x, d));
+        const nonNegInt = (x, d) => Math.floor(nonNeg(x, d));
+        const COUNT_KEYS = ['brilliant', 'great', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder', 'manual', 'book'];
+        const sanitizeCounts = (raw) => {
+            const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+            const out = {};
+            for (const k of COUNT_KEYS) out[k] = nonNegInt(src[k], 0);
+            return out;
+        };
+        const sanitizePhase = (raw) => {
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+            return { moves: nonNegInt(raw.moves, 0), acpl: nonNeg(raw.acpl, 0) };
+        };
+        const sanitizePhases = (raw) => {
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+            return {
+                opening: sanitizePhase(raw.opening),
+                middlegame: sanitizePhase(raw.middlegame),
+                endgame: sanitizePhase(raw.endgame)
+            };
+        };
+        const rawHistory = Array.isArray(v.history) ? v.history.slice(-50) : [];
+        const history = [];
+        for (const g of rawHistory) {
+            if (!g || typeof g !== 'object' || Array.isArray(g)) continue;
+            const acc = (g.acc === null || g.acc === undefined) ? null : Math.min(100, Math.max(0, numOr(g.acc, NaN)));
+            history.push({
+                date: typeof g.date === 'string' ? g.date.slice(0, 40) : null,
+                moves: nonNegInt(g.moves, 0),
+                ranked: nonNegInt(g.ranked, 0),
+                acpl: isFinite(numOr(g.acpl, NaN)) ? numOr(g.acpl, 0) : 0,
+                acc: isFinite(acc) ? acc : null,
+                counts: sanitizeCounts(g.counts),
+                phases: sanitizePhases(g.phases),
+                pgn: typeof g.pgn === 'string' ? g.pgn.slice(0, 50000) : ''
+            });
+        }
+        return {
+            games: nonNegInt(v.games, 0),
+            moves: nonNegInt(v.moves, 0),
+            rankedMoves: nonNegInt(v.rankedMoves, 0),
+            totalLoss: nonNeg(v.totalLoss, 0),
+            counts: sanitizeCounts(v.counts),
+            history
+        };
+    }
+
+    function sanitizeImportValue(key, v) {
+        const intRange = (val, min, max, dflt) => {
+            const n = parseInt(val, 10);
+            return isFinite(n) ? Math.max(min, Math.min(max, n)) : dflt;
+        };
+        // Strict boolean parsing: the string "false" must NOT become truthy.
+        const boolOf = (val, dflt) => {
+            if (val === undefined || val === null) return dflt;
+            if (typeof val === 'string') {
+                const s = val.trim().toLowerCase();
+                if (s === 'true' || s === '1') return true;
+                if (s === 'false' || s === '0' || s === '') return false;
+                return dflt;
+            }
+            return Boolean(val);
+        };
+        switch (key) {
+            case 'engineThreads': return intRange(v, 1, 8, 1);
+            case 'engineHash': return intRange(v, 16, 512, 32);
+            case 'engineMultiPv': return (v === null || v === '' || v === undefined) ? null : intRange(v, 1, 20, null);
+            case 'engineSkillLevel': return intRange(v, 0, 20, 20);
+            case 'engineContempt': return intRange(v, -100, 100, 0);
+            case 'humanGuardrail': return (v === null || v === '' || v === undefined) ? null : intRange(v, 5, 2000, 55);
+            case 'humanHumanness': return (v === null || v === '' || v === undefined) ? null : intRange(v, 0, 100, 70);
+            case 'humanRankTau': return (v === null || v === '' || v === undefined) ? null : intRange(v, 10, 500, 100);
+            case 'humanTemperature': return (v === null || v === '' || v === undefined) ? null : intRange(v, 5, 500, 65);
+            case 'humanErrorRate': return (v === null || v === '' || v === undefined) ? null : intRange(v, 0, 100, 0);
+            case 'humanMoveTime': return (v === null || v === '' || v === undefined) ? null : intRange(v, 100, 15000, null);
+            case 'humanAvoidTopN': return intRange(v, 0, 5, 1);
+            case 'humanBestCapPercent': return intRange(v, 0, 100, 0);
+            case 'humanTargetAccuracy': return intRange(v, 75, 98, 87);
+            case 'humanElo': return intRange(v, 600, 3190, 3190);
+            case 'humanStyle': return ['balanced', 'solid', 'tactical', 'aggressive', 'endgame'].includes(v) ? v : 'balanced';
+            case 'humanGameAccStd': {
+                const n = Number(v);
+                return isFinite(n) ? Math.max(0, Math.min(12, n)) : 3.5;
+            }
+            case 'minDelay': return intRange(v, 100, 10000, 800);
+            case 'maxDelay': return intRange(v, 200, 15000, 2000);
+            case 'scoreboardWidth': return intRange(v, 115, 240, 145);
+            case 'classThresholds': {
+                if (!v || typeof v !== 'object') return undefined;
+                const vals = [v.excellent, v.good, v.inaccuracy, v.mistake].map((x, i) => intRange(x, 1, 500, [15, 35, 60, 150][i])).sort((a, b) => a - b);
+                return { excellent: vals[0], good: vals[1], inaccuracy: vals[2], mistake: vals[3] };
+            }
+            case 'autoMoveEnabled': case 'openingBookEnabled': case 'smartTimingEnabled': case 'deterministicMode':
+            case 'debugMode': case 'scoreboardEnabled': case 'evalIndicatorEnabled': case 'solverEnabled':
+            case 'hideVisuals': case 'cModeEnabled': case 'humanAntiEngine': case 'humanAvoidBest':
+                return boolOf(v, undefined);
+            case 'maiaEnabled': return boolOf(v, true);
+            case 'speedMode': return ['human', 'balance', 'gm', 'master', 'blitz', 'bullet', 'analysis'].includes(v) ? v : 'human';
+            case 'scoreboardMode': return v === 'full' ? 'full' : 'minimal';
+            case 'maiaModel': return ['maia3-5m.fp16.onnx', 'maia3-23m.fp16.onnx', 'maia3-79m.fp16.onnx'].includes(v) ? v : 'maia3-5m.fp16.onnx';
+            case 'bookRespectCalibration': return boolOf(v, true);
+            case 'profiles': return validateImportedProfiles(v);
+            case 'sessionStats': return validateImportedSessionStats(v);
+            default: return undefined;
+        }
+    }
+
     function renderStats(stats) {
         const s = stats || { games: 0, moves: 0, rankedMoves: 0, totalLoss: 0, counts: {} };
         const acpl = s.rankedMoves > 0 ? (s.totalLoss / s.rankedMoves) : 0;
@@ -126,9 +268,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function renderProfiles(profiles) {
         const sel = $('profileSelect');
+        if (!sel) return;
         const current = sel.value;
         const names = Object.keys(profiles || {});
-        sel.innerHTML = '<option value="">— pilih —</option>' + names.map(n => `<option value="${n.replace(/"/g, '&quot;')}">${n}</option>`).join('');
+        // DOM API only: never interpolate profile names into innerHTML (XSS).
+        sel.innerHTML = '';
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = '— pilih —';
+        sel.appendChild(placeholder);
+        for (const name of names) {
+            const opt = document.createElement('option');
+            opt.value = name;
+            opt.textContent = name;
+            sel.appendChild(opt);
+        }
         if (current && names.includes(current)) sel.value = current;
     }
 
@@ -281,56 +435,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 'solverEnabled', 'hideVisuals', 'cModeEnabled'
             ]));
             const clean = {};
-            const intRange = (v, min, max, dflt) => {
-                const n = parseInt(v, 10);
-                return isFinite(n) ? Math.max(min, Math.min(max, n)) : dflt;
-            };
-            const boolOf = (v, dflt) => (v === undefined ? dflt : Boolean(v));
-            const sanitize = (key, v) => {
-                switch (key) {
-                    case 'engineThreads': return intRange(v, 1, 8, 1);
-                    case 'engineHash': return intRange(v, 16, 512, 32);
-                    case 'engineMultiPv': return (v === null || v === '' || v === undefined) ? null : intRange(v, 1, 20, null);
-                    case 'engineSkillLevel': return intRange(v, 0, 20, 20);
-                    case 'engineContempt': return intRange(v, -100, 100, 0);
-                    case 'humanGuardrail': return (v === null || v === '' || v === undefined) ? null : intRange(v, 5, 2000, 55);
-                    case 'humanHumanness': return (v === null || v === '' || v === undefined) ? null : intRange(v, 0, 100, 70);
-                    case 'humanRankTau': return (v === null || v === '' || v === undefined) ? null : intRange(v, 10, 500, 100);
-                    case 'humanTemperature': return (v === null || v === '' || v === undefined) ? null : intRange(v, 5, 500, 65);
-                    case 'humanErrorRate': return (v === null || v === '' || v === undefined) ? null : intRange(v, 0, 100, 0);
-                    case 'humanMoveTime': return (v === null || v === '' || v === undefined) ? null : intRange(v, 100, 15000, null);
-                    case 'humanAvoidTopN': return intRange(v, 0, 5, 1);
-                    case 'humanBestCapPercent': return intRange(v, 0, 100, 0);
-                    case 'humanTargetAccuracy': return intRange(v, 75, 98, 87);
-                    case 'humanElo': return intRange(v, 600, 3190, 3190);
-                    case 'humanStyle': return ['balanced', 'solid', 'tactical', 'aggressive', 'endgame'].includes(v) ? v : 'balanced';
-                    case 'humanGameAccStd': {
-                        const n = Number(v);
-                        return isFinite(n) ? Math.max(0, Math.min(12, n)) : 3.5;
-                    }
-                    case 'minDelay': return intRange(v, 100, 10000, 800);
-                    case 'maxDelay': return intRange(v, 200, 15000, 2000);
-                    case 'scoreboardWidth': return intRange(v, 115, 240, 145);
-                    case 'classThresholds': {
-                        if (!v || typeof v !== 'object') return undefined;
-                        const vals = [v.excellent, v.good, v.inaccuracy, v.mistake].map((x, i) => intRange(x, 1, 500, [15, 35, 60, 150][i])).sort((a, b) => a - b);
-                        return { excellent: vals[0], good: vals[1], inaccuracy: vals[2], mistake: vals[3] };
-                    }
-                    case 'autoMoveEnabled': case 'openingBookEnabled': case 'smartTimingEnabled': case 'deterministicMode':
-                    case 'debugMode': case 'scoreboardEnabled': case 'evalIndicatorEnabled': case 'solverEnabled':
-                    case 'hideVisuals': case 'cModeEnabled': case 'humanAntiEngine': case 'humanAvoidBest':
-                        return boolOf(v, undefined);
-                    case 'speedMode': return ['human', 'balance', 'gm', 'master', 'blitz', 'bullet', 'analysis'].includes(v) ? v : 'human';
-                    case 'scoreboardMode': return v === 'full' ? 'full' : 'minimal';
-                    case 'maiaModel': return ['maia3-5m.fp16.onnx', 'maia3-23m.fp16.onnx', 'maia3-79m.fp16.onnx'].includes(v) ? v : 'maia3-5m.fp16.onnx';
-                    case 'bookRespectCalibration': return boolOf(v, true);
-                    case 'profiles': case 'sessionStats': return (v && typeof v === 'object' && !Array.isArray(v)) ? v : undefined;
-                    default: return v;
-                }
-            };
             for (const key of Object.keys(parsed)) {
                 if (!ALLOWED_KEYS.has(key)) continue;
-                const val = sanitize(key, parsed[key]);
+                const val = sanitizeImportValue(key, parsed[key]);
                 if (val !== undefined) clean[key] = val;
             }
             if (!Object.keys(clean).length) throw new Error('Tidak ada key yang dikenali');
