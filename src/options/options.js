@@ -149,7 +149,7 @@ document.addEventListener('DOMContentLoaded', () => {
             case 'humanBestCapPercent': return intRange(v, 0, 100, 0);
             case 'humanTargetAccuracy': return intRange(v, 75, 98, 87);
             case 'humanElo': return intRange(v, 600, 3190, 3190);
-            case 'humanStyle': return ['balanced', 'solid', 'tactical', 'aggressive', 'endgame'].includes(v) ? v : 'balanced';
+            case 'humanStyle': return ['balanced', 'solid', 'tactical', 'aggressive', 'endgame', 'player-witty_alien', 'player-gothamchess', 'player-seanwinshand', 'player-masruri'].includes(v) ? v : 'balanced';
             case 'humanGameAccStd': {
                 const n = Number(v);
                 return isFinite(n) ? Math.max(0, Math.min(12, n)) : 3.5;
@@ -329,7 +329,7 @@ document.addEventListener('DOMContentLoaded', () => {
             $('maiaEnabled').checked = r.maiaEnabled !== undefined ? Boolean(r.maiaEnabled) : true;
             if ($('maiaModel')) $('maiaModel').value = r.maiaModel || 'maia3-5m.fp16.onnx';
             if ($('bookRespectCalibration')) $('bookRespectCalibration').checked = r.bookRespectCalibration !== undefined ? Boolean(r.bookRespectCalibration) : true;
-            if ($('humanStyle')) $('humanStyle').value = (['balanced', 'solid', 'tactical', 'aggressive', 'endgame'].includes(r.humanStyle) ? r.humanStyle : 'balanced');
+            if ($('humanStyle')) $('humanStyle').value = (['balanced', 'solid', 'tactical', 'aggressive', 'endgame', 'player-witty_alien', 'player-gothamchess', 'player-seanwinshand', 'player-masruri'].includes(r.humanStyle) ? r.humanStyle : 'balanced');
             if ($('humanGameAccStd')) $('humanGameAccStd').value = (r.humanGameAccStd !== undefined && r.humanGameAccStd !== null && isFinite(Number(r.humanGameAccStd))) ? Number(r.humanGameAccStd) : 3.5;
             $('humanAvoidBest').checked = r.humanAvoidBest !== undefined ? Boolean(r.humanAvoidBest) : true;
             $('humanAvoidTopN').value = r.humanAvoidTopN ?? 1;
