@@ -100,7 +100,7 @@
             // The ESM glue (.mjs) must be present next to the wasm; ort.wasm.min.js dynamic-imports it.
             var wasmUrl = new URL(WASM_URL, document.baseURI).href;
             var mjsUrl = new URL(MJS_URL, document.baseURI).href;
-            var mjsHead = await fetch(mjsUrl, { method: 'GET' });
+            var mjsHead = await fetch(mjsUrl, { method: 'HEAD' });
             if (!mjsHead.ok) throw new Error('Failed to fetch ORT mjs: ' + mjsHead.status);
             O.env.wasm.wasmPaths = { wasm: wasmUrl, mjs: mjsUrl };
             O.env.wasm.numThreads = 1;
@@ -115,40 +115,42 @@
         sessionPromise = (async function () {
             var O = await getOrt();
             var wanted = (global.MAIA3_MODEL && String(global.MAIA3_MODEL).trim()) || 'maia3-5m.fp16.onnx';
-            var modelUrl = new URL(modelUrlFor(wanted), document.baseURI).href;
-            var modelResp = await fetch(modelUrl);
-            if (!modelResp.ok && wanted !== 'maia3-5m.fp16.onnx') {
-                // optional model not installed -> fall back to bundled 5M
-                modelUrl = new URL(DEFAULT_MODEL_URL, document.baseURI).href;
-                modelResp = await fetch(modelUrl);
-            }
-            if (!modelResp.ok) throw new Error('Failed to fetch Maia3 model: ' + modelResp.status);
-            // Pass a URL string to ORT instead of an ArrayBuffer so the weights are not duplicated in JS heap.
-            var modelSource = modelUrl;
+            var wantedUrl = new URL(modelUrlFor(wanted), document.baseURI).href;
+            var defaultUrl = new URL(DEFAULT_MODEL_URL, document.baseURI).href;
+            // Pass a URL string to ORT (it fetches the file itself); never pre-fetch the
+            // whole ~11MB model just to check existence — that would download it twice.
             var session = null;
             var ep = 'wasm';
-            // Preferred: WebGPU — only when the loaded ORT bundle actually exposes the webgpu backend.
-            // (ort.wasm.min.js is WASM-only, so asking for webgpu there would silently fall back and
-            // we'd wrongly report 'webgpu'. Try webgpu-only first; if it fails, use wasm-only.)
-            var canWebGPU = (typeof navigator !== 'undefined' && navigator.gpu);
-            if (canWebGPU) {
-                try {
-                    session = await O.InferenceSession.create(modelSource, {
-                        executionProviders: ['webgpu'],
-                        graphOptimizationLevel: 'basic'
-                    });
-                    ep = 'webgpu';
-                } catch (e) {
-                    session = null;
-                    ep = 'wasm';
+            async function createWith(url) {
+                // WebGPU only when the loaded bundle actually exposes that backend
+                // (ort.wasm.min.js is WASM-only and has no O.env.webgpu; asking it for
+                // 'webgpu' would silently fall back while misreporting the provider).
+                var webgpuAvailable = (typeof navigator !== 'undefined' && navigator.gpu) && !!(O.env && O.env.webgpu);
+                if (webgpuAvailable) {
+                    try {
+                        var sGpu = await O.InferenceSession.create(url, {
+                            executionProviders: ['webgpu'],
+                            graphOptimizationLevel: 'basic'
+                        });
+                        return { session: sGpu, ep: 'webgpu' };
+                    } catch (_) {}
                 }
-            }
-            if (!session) {
-                session = await O.InferenceSession.create(modelSource, {
+                var sWasm = await O.InferenceSession.create(url, {
                     executionProviders: ['wasm'],
                     graphOptimizationLevel: 'basic'
                 });
-                ep = 'wasm';
+                return { session: sWasm, ep: 'wasm' };
+            }
+            try {
+                var created = await createWith(wantedUrl);
+                session = created.session;
+                ep = created.ep;
+            } catch (firstErr) {
+                if (wantedUrl === defaultUrl) throw firstErr;
+                // Optional model missing/failed -> fall back to the bundled 5M from the create error.
+                var fallback = await createWith(defaultUrl);
+                session = fallback.session;
+                ep = fallback.ep;
             }
             activeEP = ep;
             global.__maiaLastSession = session;
@@ -174,14 +176,27 @@
         }
         policyCache.set(key, entry);
     }
-    function predictCached(fen, eloSelf, eloOppo, legalUciList, topN) {
-        var key = fen + '|' + (Number(eloSelf) || 1500) + '|' + (Number(eloOppo) || 1500);
+    // Cache key uses the first 4 FEN fields (board, turn, castling, en-passant):
+    // positions differing only in halfmove/fullmove counters are the same position.
+    function cacheKeyFor(fen, eloSelf, eloOppo) {
+        var parts = String(fen || '').trim().split(/\s+/);
+        var posKey = parts.slice(0, 4).join(' ');
+        return posKey + '|' + (Number(eloSelf) || 1500) + '|' + (Number(eloOppo) || 1500);
+    }
+    function predictCached(fen, eloSelf, eloOppo, legalUciList) {
+        var list = Array.isArray(legalUciList) ? legalUciList : [];
+        if (!list.length) {
+            // No legal-move list: never poison the cache with an empty entry for this position.
+            return predict(fen, eloSelf, eloOppo).then(function (r) {
+                return { moves: [], value: Array.from(r.value || [0, 0, 0]) };
+            });
+        }
+        var key = cacheKeyFor(fen, eloSelf, eloOppo);
         var hit = cacheGet(key);
         if (hit) return Promise.resolve(hit);
         return predict(fen, eloSelf, eloOppo).then(function (r) {
             // Reduce the full 4352-float logits to a compact top-N list so the cache stays tiny.
             var turn = r.turn;
-            var list = Array.isArray(legalUciList) ? legalUciList : [];
             var idxs = [];
             for (var i = 0; i < list.length; i++) {
                 var k = turn === 'b' ? mirrorMove(list[i]) : list[i];
@@ -199,7 +214,7 @@
             // Store the full sorted list; callers slice by their own topN so a small cached topN
             // can never truncate a later request that needs more candidates.
             var entry = { moves: moves, value: Array.from(r.value || [0, 0, 0]) };
-            cachePut(key, entry);
+            if (moves.length) cachePut(key, entry);
             return entry;
         });
     }
@@ -227,7 +242,7 @@
     }
 
     async function topMoves(fen, eloSelf, eloOppo, legalUciList, topN) {
-        var r = await predictCached(fen, eloSelf, eloOppo, legalUciList, topN || 16);
+        var r = await predictCached(fen, eloSelf, eloOppo, legalUciList);
         var n = topN || 16;
         return { moves: r.moves.slice(0, n), value: r.value };
     }
@@ -254,6 +269,7 @@
             // keep ort loaded (cheap relative to session); session will be rebuilt on next use
         },
         topMoves: topMoves,
+        cacheKeyFor: cacheKeyFor,
         isLoaded: function () { return Boolean(global.ort); },
         executionProvider: function () { return activeEP; },
         cacheSize: function () { return policyCache.size; }
