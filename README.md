@@ -7,7 +7,7 @@ Ekstensi Chrome (Manifest V3) untuk analisis catur di Chess.com dengan pipeline 
 - **HumanLayer** — kalibrasi akurasi gaya chess.com (closed-loop), anti-blunder, guard mate
 - **Opening book** — 700 posisi / 3.192 langkah + personal opening per profil
 
-> Versi saat ini: **1.9.1** — lihat [`CHANGELOG.md`](CHANGELOG.md) untuk riwayat lengkap.
+> Versi saat ini: **1.10.0** — lihat [`CHANGELOG.md`](CHANGELOG.md) untuk riwayat lengkap.
 > Seluruh dokumen progres (temuan audit, update mingguan) ada di [`docs/progress/`](docs/progress/).
 
 ## Mode
@@ -31,11 +31,30 @@ Ekstensi Chrome (Manifest V3) untuk analisis catur di Chess.com dengan pipeline 
 - **Scoreboard** dengan akurasi chess.com-style, klasifikasi langkah, eval & PV.
 - **Watchdog & backoff** untuk search yang macet/timeout; `ENGINE_IDLE` melepas worker + sesi Maia.
 
+## Profil Pemain Empiris (v1.10.0)
+
+Gaya main `humanStyle` kini juga menerima profil pemain asli — didukung data
+partai manusia nyata (227.624 game Chess.com: witty_alien, gothamchess,
+seanwinshand, masruri) yang diekstrak oleh `tools/chess_dataset/`:
+
+- **Prior posisi empiris** per pemain (frekuensi langkah per posisi 4-field,
+  hanya posisi yang muncul ≥30x) di-blend ke policy Maia3 dengan bobot
+  `beta` yang difit pada game validasi held-out (witty 1,5; gotham 1,0;
+  sean 1,5; masruri 0 — data Chess.com-nya hanya 31 game, blend dimatikan).
+- **Parameter HumanLayer turunan** per pemain (`drop_mul` dari agresi capture,
+  `temp_mul` dari akurasi historis, `policy_boost` dari beta) yang diterapkan
+  offscreen sebagai override `HumanStyleDropMul/TempMul/PolicyBoost`.
+- Pilih di **Options → Gaya main (profil persona) → Profil Pemain — …**.
+  Ini padanan sistem profil terkunci-per-akun ala TitanChess, tetapi berbasis
+  prior empiris + kalibrasi — bukan model clone NN (klaim dihindari).
+- Rincian data & metodologi: [`tools/chess_dataset/README.md`](tools/chess_dataset/README.md),
+  ringkasan fit: [`docs/dataset-reports/player-profiles.md`](docs/dataset-reports/player-profiles.md).
+
 ## Struktur
 
 ```
 manifest.json
-CHANGELOG.md          # riwayat versi lengkap (v1.3.0 -> v1.9.1)
+CHANGELOG.md          # riwayat versi lengkap (v1.3.0 -> v1.10.0)
 docs/progress/        # dokumen temuan & update mingguan
 src/
   content/            # observer papan, deteksi giliran/jam, FEN, auto-move (Bezier+promosi), scoreboard

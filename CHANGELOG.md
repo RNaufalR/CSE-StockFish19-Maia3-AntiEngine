@@ -4,6 +4,25 @@
 > - `[opencode / BARISKA PROJECT]` = update & perbaikan yang dikerjakan oleh asisten opencode (audit + patch otomatis).
 > - `[Antigravity]` = update mingguan yang dikerjakan manual via Antigravity.
 
+## v1.10.0 — Profil Pemain Empiris: Variabel Human-Move dari 227k Partai Asli (2026-12-30) `[opencode / BARISKA PROJECT]`
+
+Sistem human-move kini punya dukungan data partai manusia nyata dan sistem profil tersendiri ala TitanChess (profil terkunci per akun), dibangun dari dataset `tools/chess_dataset` (witty_alien, masruri, gothamchess, seanwinshand).
+
+### Data pendukung Maia3 (`src/lib/maia3/player-profiles.json`)
+- Prior posisi empiris per pemain: frekuensi langkah per kunci posisi 4-field FEN (board+turn+castling+ep) dari seluruh game target player (hanya posisi ≥30x muncul, maks 4 langkah teratas): witty_alien 3.698 kunci, gothamchess 780, seanwinshand 459, masruri 14 (arsip Chess.com-nya hanya 31 game 2010 — ditandai kualitas rendah).
+- Statistik pemain: akurasi resmi per TC & rating band, capture/check/castling rate, distribusi think-time per fase & bucket sisa jam.
+- **Beta blend difit** per pemain dengan held-out log-likelihood pada posisi validasi (game terakhir, policy Maia3 asli via onnxruntime): witty 1,5; gotham 1,0; sean 1,5; masruri 0 (validasi n=4 — blend jujur dimatikan).
+- Parameter HumanLayer turunan: `drop_mul` dari agresi capture, `temp_mul` dari akurasi historis, `policy_boost` dari beta.
+
+### Runtime (offscreen + HumanLayer)
+- `blendMaiaWithEmpirical`: policy Maia di-blend ∝ `maia_p * (emp_p+eps)^beta` untuk posisi yang punya prior empiris; bila Maia kosong (timeout/indisponibel), prior empiris sendiri menjadi policy.
+- `HumanStyle` menerima `player-witty_alien` / `player-gothamchess` / `player-seanwinshand` / `player-masruri`; offscreen memposting override numerik `HumanStyleDropMul/TempMul/PolicyBoost` setiap request (1000 = netral, mencegah kebocoran antar-request saat profil diganti).
+- Options: 4 profil pemain baru di dropdown Gaya main + sanitasi import menerima nilainya. Ini padanan arsitektur profil-terkunci TitanChess — berbasis prior empiris terukur, **bukan** klaim model clone NN.
+
+### Tes
+- Bagian 28: skema `player-profiles.json` (prior UCI valid, probabilitas wajar, masruri low-data jujur), perilaku blend (beta=0 identitas, boost empiris, normalisasi, sintesis empiris-saja), penerimaan `player-*` + override miliunit di HumanLayer, sanitasi/UI Options. `ALL TESTS PASSED!`.
+- Versi -> 1.10.0 (manifest, badge popup, fallback Options).
+
 ## v1.9.1 — Perbaikan Menyeluruh fix.md: Bug Kritis, Keamanan, Privasi & Lisensi (2026-12-30) `[opencode / BARISKA PROJECT]`
 
 Eksekusi Bagian 1 `fix.md` (A–E). Bagian 2 (saran refactor besar ala TitanChessEngine) dicatat sebagai roadmap v2.0.0 di `docs/ROADMAP-v2.md` — tidak di-refactor pada rilis ini agar tidak merusak arsitektur Offscreen + Stockfish WASM + Maia-3 yang sudah berjalan.
