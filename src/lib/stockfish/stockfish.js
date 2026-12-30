@@ -254,7 +254,7 @@ function collectInfo(line){
 // win% = 50 + 50*(2/(1+exp(-0.00368208*cp)) - 1); move accuracy = 103.1668*exp(-0.04354*drop) - 3.1669
 // ACC_DROP_SCALE corrects the known optimism of the raw formula (verified against 4 real chess.com games:
 // raw win% drop overrated game accuracy by ~12-15 points; scaling the drop by 2.7 lands within ~2 points).
-var ACC_DROP_SCALE=2.7;
+var ACC_DROP_SCALE=2.7; // canonical source: src/lib/shared/human-utils.js (bundle-local fallback; consistency tested)
 function winPercentForCp(cp){ cp=clamp(Number(cp)||0,-100000,100000); return 50 + 50*(2/(1+Math.exp(-0.00368208*cp)) - 1); }
 function chessComAccuracy(bestCp, cp){
   if(bestCp===null||bestCp===undefined||cp===null||cp===undefined||!isFinite(bestCp)||!isFinite(cp))return null;

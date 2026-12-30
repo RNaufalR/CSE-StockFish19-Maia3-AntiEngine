@@ -45,7 +45,7 @@ let verifyActive = false;
 const CALIB_MULTIPV = 10;
 const CALIB_MULTIPV_FAST = 8;
 let activeCalibMultiPv = CALIB_MULTIPV;
-const ACC_DROP_SCALE = 2.7;     // must match HumanLayer ACC_DROP_SCALE
+const ACC_DROP_SCALE = (typeof ChessHumanUtils !== 'undefined' && ChessHumanUtils) ? ChessHumanUtils.ACC_DROP_SCALE : 2.7; // canonical: src/lib/shared/human-utils.js
 
 const DEFAULT_THRESHOLDS = {
     excellent: 15,
@@ -385,68 +385,12 @@ function computeScoreLoss(best, item) {
 }
 
 function isSimpleSacrifice(fen, uciMove) {
-    if (!fen || !uciMove || uciMove.length < 4) return false;
-    const parts = fen.split(' ');
-    const rows = parts[0].split('/');
-    if (rows.length !== 8) return false;
-    const turn = parts[1] === 'b' ? 'b' : 'w';
-    const board = new Array(64);
-    for (let r = 0; r < 8; r += 1) {
-        let col = 0;
-        for (const ch of rows[r]) {
-            if (ch >= '1' && ch <= '8') col += parseInt(ch, 10);
-            else { board[r * 8 + col] = ch; col += 1; }
-        }
+    // Canonical implementation lives in src/lib/shared/human-utils.js
+    // (loaded by offscreen.html before this script). Fallback: no detection.
+    if (typeof ChessHumanUtils !== 'undefined' && ChessHumanUtils && typeof ChessHumanUtils.isPieceSacrifice === 'function') {
+        return ChessHumanUtils.isPieceSacrifice(fen, uciMove);
     }
-    const f1 = uciMove.charCodeAt(0) - 97;
-    const r1 = 8 - parseInt(uciMove[1], 10);
-    const f2 = uciMove.charCodeAt(2) - 97;
-    const r2 = 8 - parseInt(uciMove[3], 10);
-    const mover = board[r1 * 8 + f1];
-    if (!mover) return false;
-    const vals = { p: 100, n: 300, b: 300, r: 500, q: 900, k: 20000 };
-    const mVal = vals[mover.toLowerCase()] || 0;
-    if (mVal < 300 || mVal > 900) return false;
-    const cap = board[r2 * 8 + f2];
-    const cVal = cap ? (vals[cap.toLowerCase()] || 0) : 0;
-    if (mVal - cVal < 200) return false;
-    board[r2 * 8 + f2] = mover;
-    board[r1 * 8 + f1] = undefined;
-    const enemyUpper = turn === 'b';
-    const isEnemy = (p) => Boolean(p && (enemyUpper ? (p >= 'A' && p <= 'Z') : (p >= 'a' && p <= 'z')));
-    let minAttacker = 99999;
-    const pDir = enemyUpper ? 1 : -1;
-    const pr = r2 + pDir;
-    if (pr >= 0 && pr < 8) {
-        if (f2 - 1 >= 0 && isEnemy(board[pr * 8 + f2 - 1]) && board[pr * 8 + f2 - 1].toLowerCase() === 'p') minAttacker = Math.min(minAttacker, 100);
-        if (f2 + 1 < 8 && isEnemy(board[pr * 8 + f2 + 1]) && board[pr * 8 + f2 + 1].toLowerCase() === 'p') minAttacker = Math.min(minAttacker, 100);
-    }
-    const kn = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
-    for (const [dr, df] of kn) {
-        const nr = r2 + dr, nf = f2 + df;
-        if (nr >= 0 && nr < 8 && nf >= 0 && nf < 8) {
-            const np = board[nr * 8 + nf];
-            if (isEnemy(np) && np.toLowerCase() === 'n') minAttacker = Math.min(minAttacker, 300);
-        }
-    }
-    const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]];
-    for (let d = 0; d < 8; d += 1) {
-        const dr = dirs[d][0], df = dirs[d][1], isDiag = d >= 4;
-        for (let step = 1; step < 8; step += 1) {
-            const sr = r2 + dr * step, sf = f2 + df * step;
-            if (sr < 0 || sr >= 8 || sf < 0 || sf >= 8) break;
-            const sp = board[sr * 8 + sf];
-            if (!sp) continue;
-            if (isEnemy(sp)) {
-                const low = sp.toLowerCase();
-                if (((!isDiag && (low === 'r' || low === 'q')) || (isDiag && (low === 'b' || low === 'q')))) {
-                    minAttacker = Math.min(minAttacker, vals[low]);
-                }
-            }
-            break;
-        }
-    }
-    return minAttacker < mVal;
+    return false;
 }
 
 function clampNum(v, min, max) {
@@ -454,11 +398,17 @@ function clampNum(v, min, max) {
 }
 
 function winPercentForCp(cp) {
+    if (typeof ChessHumanUtils !== 'undefined' && ChessHumanUtils && typeof ChessHumanUtils.winPercentForCp === 'function') {
+        return ChessHumanUtils.winPercentForCp(cp);
+    }
     cp = clampNum(cp, -100000, 100000);
     return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
 }
 
 function chessComAccFor(bestCp, cp) {
+    if (typeof ChessHumanUtils !== 'undefined' && ChessHumanUtils && typeof ChessHumanUtils.chessComAccuracy === 'function') {
+        return ChessHumanUtils.chessComAccuracy(bestCp, cp);
+    }
     if (bestCp === null || bestCp === undefined || cp === null || cp === undefined) return null;
     if (!isFinite(bestCp) || !isFinite(cp)) return null;
     const wb = winPercentForCp(bestCp);
