@@ -11,3 +11,5 @@ manifest.json.bak
 # Ekspor PGN mentah lokal (berisi username asli) — jangan pernah commit
 local-pgn/
 *.pgn
+# Dataset mentah chess_dataset (berisi username/PGN asli) — lokal saja, jangan commit
+tools/chess_dataset/data/
