@@ -69,7 +69,25 @@ node tests/run_tests.js   # ALL TESTS PASSED!
 
 ## Lisensi pihak ketiga
 
+Kode project: **GPLv3** — lihat [`LICENSE`](LICENSE).
+Atribusi lengkap, versi, tautan source resmi, dan penawaran source code
+komponen: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
 - Stockfish 19 — GPLv3 (lihat header di `src/lib/stockfish/stockfish.js`)
 - Maia3-5M — AGPL-3.0 (model dari huggingface `bqrio/maia3-onnx`, konversi dari UofTCSSLab/Maia3-5M)
 - onnxruntime-web 1.20.1 — MIT
 - Kode project ini dibuat untuk keperluan riset/analisis lokal; patuhi ketentuan platform chess.com.
+
+## Binary besar (Git LFS / Releases)
+
+File biner berikut masing-masing >10 MB dan memperberat clone repo:
+
+- `src/lib/maia3/maia3-5m.fp16.onnx` (~10,7 MB)
+- `src/lib/maia3/ort-wasm-simd-threaded.wasm` (~11,2 MB)
+- `src/lib/stockfish/stockfish.wasm` (~1,8 MB)
+
+Rekomendasi ke depan: pindahkan file-file ini ke **Git LFS** atau ke
+**GitHub Releases** (sebagai aset rilis/zipped extension) dan sediakan
+skrip unduh di repo, alih-alih menyimpannya langsung di histori git.
+Langkah ini belum diterapkan agar ekstensi tetap bisa langsung
+di-*load unpacked* dari clone repo.
