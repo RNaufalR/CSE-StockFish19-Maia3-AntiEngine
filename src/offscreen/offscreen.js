@@ -1598,11 +1598,19 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             lastBookHitFlag = false;
 
             // Player-profile empirical prior: blend real human move frequencies for this
-            // position into the Maia policy (fitted beta per player). Also supplies a
-            // policy when Maia produced none (unavailable/timeout).
+            // position into the active policy (fitted beta per player; the profile may carry
+            // a separate Otter beta since the two networks have different priors). Also
+            // supplies a policy when the network produced none (unavailable/timeout).
             if (playerProfile) {
                 const emp = playerProfile.position_priors ? playerProfile.position_priors[profilePosKey(fen)] : null;
                 policyMoves = blendMaiaWithEmpirical(policyMoves, emp, playerProfile.beta_empirical_blend);
+                if (otterMoves.length) {
+                    const otterBeta = playerProfile.beta_empirical_blend_otter != null
+                        ? playerProfile.beta_empirical_blend_otter
+                        : playerProfile.beta_empirical_blend;
+                    const blended = blendMaiaWithEmpirical(otterMoves, emp, otterBeta);
+                    if (blended && blended.length) otterMoves = blended;
+                }
             }
 
             // Maia-3 is a human-move PRIOR, not a search filter: Stockfish searches ALL legal

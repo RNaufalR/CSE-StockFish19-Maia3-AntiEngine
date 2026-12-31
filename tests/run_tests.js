@@ -83,7 +83,7 @@ assert.strictEqual(castlingLost.Q, true);
 
 // 6. Test manifest.json & i18n JSON validity
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
-assert.strictEqual(manifest.version, '1.11.0');
+assert.strictEqual(manifest.version, '1.12.0');
 assert(manifest.permissions.includes('clipboardWrite'), 'clipboardWrite permission required for Copy PGN');
 assert(!manifest.permissions.includes('scripting'), 'Unused scripting permission should be removed');
 JSON.parse(fs.readFileSync(path.join(ROOT, '_locales/en/messages.json'), 'utf8'));
@@ -358,6 +358,16 @@ assert(midBand < 0.35, '3-5s band should not dominate the distribution');
   assert(/otter-15m/.test(opts), 'Otter option in maiaModel selector');
   const sw = fs.readFileSync(path.join(ROOT, 'src/background/service-worker.js'), 'utf8');
   assert(/timeControl: request\.timeControl/.test(sw) && /historyUci:/.test(sw), 'service worker forwards Otter extras');
+  assert(/beta_empirical_blend_otter/.test(offsrc) && /blendMaiaWithEmpirical\(otterMoves, emp/.test(offsrc), 'Otter policy blends empirical player prior');
+  const blendFn = new Function(
+    offscreenCode.match(/function blendMaiaWithEmpirical[\s\S]*?\n\}/)[0] +
+    '; return blendMaiaWithEmpirical;'
+  )();
+  const bmOut = blendFn([{ move: 'e2e4', policy: 0.7 }, { move: 'd2d4', policy: 0.3 }], { e2e4: 0.9 }, 1);
+  assert(Math.abs((bmOut[0].policy + bmOut[1].policy) - 1) < 1e-9, 'blended Otter policy normalized');
+  assert(bmOut.find(m => m.move === 'e2e4').policy > 0.7, 'empirical prior raises player-frequent move');
+  const bmNone = blendFn([{ move: 'e2e4', policy: 1 }], null, 1);
+  assert.strictEqual(bmNone[0].policy, 1, 'null empirical leaves policy untouched');
 }
 
 // 19. v1.7.1 worst-case fixes

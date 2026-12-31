@@ -4,6 +4,18 @@
 > - `[opencode / BARISKA PROJECT]` = update & perbaikan yang dikerjakan oleh asisten opencode (audit + patch otomatis).
 > - `[Antigravity]` = update mingguan yang dikerjakan manual via Antigravity.
 
+## v1.12.0 — Prior Empiris Pemain untuk Otter: Statistik 4 Pemain Dipakai di Kedua Model Human-Move (2026-12-31) `[opencode / BARISKA PROJECT]`
+
+Menutup celah v1.11.0: saat Otter aktif, prior empiris pemain (frekensi langkah asli dari `player-profiles.json`) kini ikut di-blend ke policy Otter, bukan hanya ke Maia-3.
+
+### Perubahan
+- `src/offscreen/offscreen.js`: setelah `otterMoves` terisi, blok player-profile kini mem-blend keduanya —
+  Maia dengan `beta_empirical_blend`, Otter dengan `beta_empirical_blend_otter` (fallback ke beta Maia bila profil belum punya nilai terpisah).
+  `blendMaiaWithEmpirical` dinormalisasi ulang + diurutkan, dan tetap jadi sumber policy bila jaringan tidak memberi output (fallback).
+- Profil pemain tanpa perubahan format: `player-profiles.json` boleh menambah field opsional `beta_empirical_blend_otter` kapan pun tanpa ubah kode.
+- Tes 18b ditambah: assertion wiring blend Otter + uji unit `blendMaiaWithEmpirical` (normalisasi, prior menaikkan langkah favorit pemain, `null` membuat policy tak berubah).
+- Versi -> 1.12.0 (manifest, manifest.json.bak, badge popup, fallback Options). `node tests/run_tests.js` => `ALL TESTS PASSED!`.
+
 ## v1.11.0 — Otter (Peargent Labs) Skill-Conditioned Policy: Model Human-Move Alternatif Maia-3 (2026-12-31) `[opencode / BARISKA PROJECT]`
 
 Adapter Otter 15M (ONNX, MIT) terpasang sebagai policy human-like opsional di samping Maia-3. Istimewa: `eloSelf`/`eloOppo` **per giliran** (bukan 1 Elo dipakai kedua pihak), plus bucket `timeControl` (`600+0` dst) dan `clockFraction` sisa jam + historis 20 ply terakhir.
