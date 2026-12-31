@@ -323,6 +323,52 @@ async function maiaPolicy(fen, eloSelf, eloOppo, legalUci, topN) {
     return res && Array.isArray(res.moves) ? res.moves : [];
 }
 
+// Otter (peargentlabs/otter-chess) — skill-conditioned human move policy.
+// Adapter contract lives in src/lib/otter/otter-engine.js (OtterEngine.topMoves).
+let otterReady = null;
+let otterLastError = null;
+let otterRetryAt = 0;
+let otterEngineReadyNotified = false;
+
+function otterAvailable() {
+    return typeof OtterEngine !== 'undefined' && OtterEngine && typeof OtterEngine.topMoves === 'function';
+}
+
+function ensureOtter() {
+    if (otterReady) return otterReady;
+    if (otterRetryAt && Date.now() < otterRetryAt) {
+        return Promise.reject(new Error(otterLastError || 'Otter temporarily unavailable'));
+    }
+    otterReady = (async () => {
+        if (!otterAvailable()) throw new Error('Otter engine not loaded');
+        // Warm up ORT + model session on the start position (session cached inside OtterEngine).
+        await OtterEngine.topMoves('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 1500, 1500, ['e2e4'], 1, {});
+        otterRetryAt = 0;
+        otterLastError = null;
+        if (!otterEngineReadyNotified) {
+            otterEngineReadyNotified = true;
+            try {
+                chrome.runtime.sendMessage({ type: 'OTTER_ENGINE_READY', executionProvider: OtterEngine.executionProvider ? OtterEngine.executionProvider() : 'wasm' }).catch(() => {});
+            } catch (_) {}
+        }
+        return true;
+    })().catch((e) => {
+        otterLastError = String(e && e.message || e);
+        otterReady = null;
+        otterRetryAt = Date.now() + 30000;
+        throw e;
+    });
+    return otterReady;
+}
+
+// ask Otter for skill-conditioned human policy over the legal moves of a FEN
+async function otterPolicy(fen, eloSelf, eloOppo, legalUci, topN, opts) {
+    await ensureOtter();
+    const res = await OtterEngine.topMoves(fen, eloSelf, eloOppo, legalUci, topN || 12, opts || {});
+    otterLastError = null;
+    return res && Array.isArray(res.moves) ? res.moves : [];
+}
+
 // Resolve a pending perft collector immediately (used when a newer request supersedes it),
 // instead of leaving the old Promise hanging until its 2.5s timeout.
 function cancelPerftCollector() {
@@ -1059,6 +1105,36 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             .then((moves) => sendResponse({ moves, error: null }))
             .catch((e) => sendResponse({ moves: [], error: String(e && e.message || e) }));
         return true;
+    } else if (request.type === 'OTTER_POLICY') {
+        otterPolicy(request.fen, request.eloSelf, request.eloOppo, request.legalUci, request.topN || 12, {
+            timeControl: request.timeControl,
+            clockFraction: request.clockFraction,
+            historyUci: request.historyUci
+        })
+            .then((moves) => sendResponse({ moves, error: null }))
+            .catch((e) => sendResponse({ moves: [], error: String(e && e.message || e) }));
+        return true;
+    } else if (request.type === 'OTTER_PREWARM') {
+        try {
+            if (otterAvailable() && !isSearching) {
+                (async () => {
+                    try {
+                        await ensureOtter();
+                        const legal = Array.isArray(request.legalUci) ? request.legalUci : null;
+                        if (legal && legal.length && request.fen) {
+                            const elo = Math.round(Number(request.eloSelf || 1500) || 1500);
+                            await otterPolicy(request.fen, elo, elo, legal, 16, {
+                                timeControl: request.timeControl,
+                                clockFraction: request.clockFraction,
+                                historyUci: request.historyUci
+                            });
+                        }
+                    } catch (_) {}
+                })();
+            }
+        } catch (_) {}
+        if (sendResponse) sendResponse({ ok: true });
+        return true;
     } else if (request.type === 'OPP_TURN_PREWARM') {
         // Background pre-warm of Maia session/policy while it is the opponent's turn.
         // Purely best-effort: no engine search, no response needed.
@@ -1090,6 +1166,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             maiaReady: Boolean(maiaReady),
             maiaError: maiaLastError,
             maiaEp: (typeof Maia3Engine !== 'undefined' && Maia3Engine && Maia3Engine.executionProvider) ? Maia3Engine.executionProvider() : null,
+            otter: otterAvailable(),
+            otterReady: Boolean(otterReady),
+            otterError: otterLastError,
+            otterEp: (typeof OtterEngine !== 'undefined' && OtterEngine && OtterEngine.executionProvider) ? OtterEngine.executionProvider() : null,
             stats: {
                 depth: latestStats.depth,
                 nodes: latestStats.nodes,
@@ -1114,6 +1194,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         }
         maiaReady = null;
         maiaRetryAt = 0;
+        if (otterAvailable() && typeof OtterEngine.dispose === 'function') {
+            try { OtterEngine.dispose(); } catch (_) {}
+        }
+        otterReady = null;
+        otterRetryAt = 0;
         // Stockfish re-inits lazily on the next ANALYSIS (initEngine is called when engineWorker is null).
     } else if (request.type === 'CANCEL_OFFSCREEN') {
         // Bug #6 fix: cancel timed-out search cleanly
@@ -1420,7 +1505,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
         const useMaia = (request.maiaEnabled !== false) && maiaAvailable() && mode !== 'strong' && mode !== 'analysis' && !deterministic;
         // Optional Maia model switch (5M default; 23M/79M if user dropped the file in src/lib/maia3/)
-        if (useMaia && request.maiaModel && maiaAvailable() && typeof Maia3Engine.setModel === 'function') {
+        if (useMaia && request.maiaModel && request.maiaModel !== 'otter-15m' && maiaAvailable() && typeof Maia3Engine.setModel === 'function') {
             if (appliedMaiaModel !== request.maiaModel) {
                 appliedMaiaModel = request.maiaModel;
                 maiaReady = null;
@@ -1429,6 +1514,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 try { Maia3Engine.setModel(request.maiaModel); } catch (e) { maiaLastError = String(e && e.message || e); }
             }
         }
+        // Otter (optional, opt-in via maiaModel === 'otter-15m'): skill-conditioned human policy.
+        // Runs alongside Maia when request.otterPolicy is set; independent ORT session (auto-dispose on idle).
+        const useOtter = useMaia && request.maiaModel === 'otter-15m' && otterAvailable();
+        const otterTimeControl = request.timeControl || '600+0';
+        const otterClockFraction = (request.timeControl && request.timeSelfMs) ? Math.max(0, Math.min(1, Number(request.timeSelfMs) / 600000)) : 0.5;
+        const otterHistory = Array.isArray(request.historyUci) ? request.historyUci : [];
         const reqId = activeRequestId;
         const fen = request.fen;
         const eloSelf = Math.round(Number(request.maiaEloSelf || humanElo) || 1500);
@@ -1436,7 +1527,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
         (async () => {
             let policyMoves = [];
-            if (useMaia) {
+            const useMaiaPolicy = useMaia && request.maiaModel !== 'otter-15m';
+            if (useMaiaPolicy) {
                 try {
                     let legal = Array.isArray(request.legalUci) && request.legalUci.length ? request.legalUci : null;
                     if (!legal) legal = await collectLegalMoves(fen, mySeq);
@@ -1459,6 +1551,28 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     }
                 } catch (e) {
                     maiaLastError = String(e && e.message || e);
+                }
+            }
+            // Otter: same-position human policy from the 15.3M-param Lichess policy network.
+            let otterMoves = [];
+            if (useOtter) {
+                try {
+                    let legal2 = Array.isArray(request.legalUci) && request.legalUci.length ? request.legalUci : null;
+                    if (!legal2) legal2 = await collectLegalMoves(fen, mySeq);
+                    if (mySeq !== analysisSeq) return;
+                    if (legal2 && legal2.length) {
+                        const om = await Promise.race([
+                            otterPolicy(fen, eloSelf, eloOppo, legal2, 16, {
+                                timeControl: otterTimeControl,
+                                clockFraction: otterClockFraction,
+                                historyUci: otterHistory
+                            }),
+                            new Promise((resolve) => setTimeout(() => resolve(null), 1500))
+                        ]);
+                        if (om && om.length) otterMoves = om;
+                    }
+                } catch (e) {
+                    otterLastError = String(e && e.message || e);
                 }
             }
             // stale request guard: only run search if this request is still the active one
@@ -1493,8 +1607,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
             // Maia-3 is a human-move PRIOR, not a search filter: Stockfish searches ALL legal
             // moves (restoring full strength); HumanLayer then picks using policy+loss+calibration.
-            if (policyMoves.length) {
-                const payload = policyMoves.map(m => `${m.move}:${Number(m.policy).toFixed(4)}`).join(',');
+            // When Otter is enabled it is the skill-conditioned prior and takes precedence over Maia.
+            const finalPolicy = otterMoves.length ? otterMoves : policyMoves;
+            if (finalPolicy.length) {
+                const payload = finalPolicy.map(m => `${m.move}:${Number(m.policy).toFixed(4)}`).join(',');
                 engineWorker.postMessage(`setoption name MaiaPolicy value ${payload}`);
             } else {
                 engineWorker.postMessage('setoption name MaiaPolicy value ');

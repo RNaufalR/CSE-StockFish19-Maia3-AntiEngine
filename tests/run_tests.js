@@ -83,7 +83,7 @@ assert.strictEqual(castlingLost.Q, true);
 
 // 6. Test manifest.json & i18n JSON validity
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
-assert.strictEqual(manifest.version, '1.10.0');
+assert.strictEqual(manifest.version, '1.11.0');
 assert(manifest.permissions.includes('clipboardWrite'), 'clipboardWrite permission required for Copy PGN');
 assert(!manifest.permissions.includes('scripting'), 'Unused scripting permission should be removed');
 JSON.parse(fs.readFileSync(path.join(ROOT, '_locales/en/messages.json'), 'utf8'));
@@ -343,6 +343,22 @@ assert(midBand < 0.35, '3-5s band should not dominate the distribution');
   assert(/bookRespectCalibration/.test(opt), 'book calibration toggle present');
 }
 
+
+// 18b. Otter skill-conditioned policy (Lichess 15M ONNX) wiring
+{
+  const offsrc = fs.readFileSync(path.join(ROOT, 'src/offscreen/offscreen.js'), 'utf8');
+  assert(/OTTER_POLICY/.test(offsrc) && /otterPolicy/.test(offsrc) && /ensureOtter/.test(offsrc), 'offscreen Otter adapter present');
+  assert(/OTTER_ENGINE_READY/.test(offsrc), 'offscreen announces Otter engine ready');
+  assert(/maiaModel === 'otter-15m'/.test(offsrc), 'otter opt-in via maiaModel');
+  const guard = /maiaModel !== 'otter-15m'/.test(offsrc);
+  assert(guard, 'Maia policy skipped when Otter model selected');
+  const csrc = fs.readFileSync(path.join(ROOT, 'src/content/content.js'), 'utf8');
+  assert(/historyUci:/.test(csrc) && /timeControl:/.test(csrc), 'content sends historyUci + timeControl');
+  const opts = fs.readFileSync(path.join(ROOT, 'src/options/options.html'), 'utf8');
+  assert(/otter-15m/.test(opts), 'Otter option in maiaModel selector');
+  const sw = fs.readFileSync(path.join(ROOT, 'src/background/service-worker.js'), 'utf8');
+  assert(/timeControl: request\.timeControl/.test(sw) && /historyUci:/.test(sw), 'service worker forwards Otter extras');
+}
 
 // 19. v1.7.1 worst-case fixes
 {

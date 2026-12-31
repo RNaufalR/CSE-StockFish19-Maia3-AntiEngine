@@ -45,6 +45,7 @@ let lastEngineActivityAt = Date.now();
 let lastEngineActivityKey = '';
 let lastAnalysisResultKey = '';
 let gameMoves = [];
+let currentTimeControl = null;
 let analysisPending = false;
 let lastSentRequestId = '';
 let analysisPendingSince = 0;
@@ -873,6 +874,8 @@ function analyzeBoard() {
                 maiaEnabled,
                 maiaEloSelf: Math.round(humanEloForGame || 1500),
                 maiaEloOppo: Math.round(humanEloForGame || 1500),
+                timeControl: currentTimeControl || null,
+                historyUci: gameMoves.slice(-20).map(m => m.uci).filter(Boolean),
                 timeSelfMs: clockNow.selfMs,
                 timeOppMs: clockNow.oppMs,
                 timeIncMs: clockNow.incMs
@@ -1835,6 +1838,7 @@ function commitPendingUserMove(gridAfter) {
 function resetScoreboard() {
     gameFinalized = false;
     gameMoves = [];
+    currentTimeControl = null;
     scoreboardCounts = createEmptyScoreCounts();
     scoreboardHistory = [];
     scoreboardSeenFens.clear();
@@ -2355,7 +2359,7 @@ function getClockState() {
     const empty = { selfMs: null, oppMs: null, selfActive: false, oppActive: false, incMs: getIncrementSeconds() * 1000, found: false };
     try {
         const clocks = Array.from(document.querySelectorAll('.clock-component, [class*="clock"]'));
-        if (!clocks.length) return empty;
+        if (!clocks.length) { currentTimeControl = null; return empty; }
         const vh = window.innerHeight || 0;
         const playerColor = getPlayerColor();
         const playerIsWhite = playerColor !== 'b';
@@ -2400,7 +2404,13 @@ function getClockState() {
         const opp = pick(oppClock);
         if (self.ms === null || opp.ms === null) {
             // One side unreadable: do not send a half clock (would give wrong budget).
+            currentTimeControl = null;
             return { selfMs: self.ms, oppMs: opp.ms, selfActive: self.active, oppActive: opp.active, incMs: getIncrementSeconds() * 1000, found: self.ms !== null };
+        }
+        // Primary time control inferred from the first clock reading (same side to move):
+        // e.g. "600+0". Kept once per game for the Otter time-control bucket.
+        if (!currentTimeControl) {
+            currentTimeControl = `${Math.round(Math.max(self.ms, opp.ms) / 1000)}+${getIncrementSeconds()}`;
         }
         return { selfMs: self.ms, oppMs: opp.ms, selfActive: self.active, oppActive: opp.active, incMs: getIncrementSeconds() * 1000, found: true };
     } catch (_) {

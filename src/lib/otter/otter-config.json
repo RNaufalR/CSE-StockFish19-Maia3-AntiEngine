@@ -1,0 +1,39 @@
+{
+  "train_months": [
+    "2024-01",
+    "2024-02",
+    "2024-03",
+    "2024-04",
+    "2024-05",
+    "2024-06",
+    "2024-07",
+    "2024-08",
+    "2024-09",
+    "2024-10",
+    "2024-11",
+    "2024-12"
+  ],
+  "val_months": [
+    "2025-01"
+  ],
+  "seed": 42,
+  "history_k": 20,
+  "batch_size": 2048,
+  "num_workers": 4,
+  "learning_rate": 0.0001,
+  "weight_decay": 1e-05,
+  "train_steps": 3000000,
+  "val_steps": 1000,
+  "val_interval": 5000,
+  "device": "cuda",
+  "policy_loss_weight": 1.0,
+  "value_loss_weight": 0.25,
+  "aux_loss_weight": 0.5,
+  "gradient_clip_norm": 1.0,
+  "warmup_fraction": 0.1,
+  "min_lr": 1e-06,
+  "resume": false,
+  "save_checkpoints": true,
+  "max_train_games": null,
+  "max_val_games": null
+}

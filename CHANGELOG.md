@@ -4,6 +4,26 @@
 > - `[opencode / BARISKA PROJECT]` = update & perbaikan yang dikerjakan oleh asisten opencode (audit + patch otomatis).
 > - `[Antigravity]` = update mingguan yang dikerjakan manual via Antigravity.
 
+## v1.11.0 — Otter (Peargent Labs) Skill-Conditioned Policy: Model Human-Move Alternatif Maia-3 (2026-12-31) `[opencode / BARISKA PROJECT]`
+
+Adapter Otter 15M (ONNX, MIT) terpasang sebagai policy human-like opsional di samping Maia-3. Istimewa: `eloSelf`/`eloOppo` **per giliran** (bukan 1 Elo dipakai kedua pihak), plus bucket `timeControl` (`600+0` dst) dan `clockFraction` sisa jam + historis 20 ply terakhir.
+
+### Model & adapter (`src/lib/otter/`)
+- `otter-engine.js`: adapter ONNX Runtime Web (memakai ulang bundle `ort.wasm.min.js` + WASM dari `src/lib/maia3/`, backend CPU, fallback fp16 bila browser tidak punya `Float16Array`).
+- `otter-model-fp16.onnx` (30,9 MB, opset 15), `otter-vocab.json` (4208 policy id), `otter-config.json`. Kontrak tensor: board `[1,18,8,8]`, history `[1,20]` int64 + mask, active/opponent Elo bucket `0..10`, TC bucket `0..4`, clock `[1,2]`; output policy logits `[1,4208]`, aux logits, value.
+- Cache policy per posisi: key 4-field FEN + bucket Elo + TC + clockFraction + history; `clearCache`, `dispose`, statistik `cacheSize`/`executionProvider`/`lastError`.
+
+### Wiring runtime
+- `src/offscreen/offscreen.js`: opt-in lewat `maiaModel === 'otter-15m'` (`useOtter`); adapter `OTTER_POLICY`/`OTTER_PREWARM`/`OTTER_ENGINE_READY`/`OTTER_CLEANUP`; policy Otter menggantikan Maia sebagai `finalPolicy` (fallback ke Maia saat kosong/timeout 1,5 dtk); `Maia3Engine.setModel` + `maiaPolicy` dilewati saat Otter dipilih (mencegah 5M Maia dimuat/tertimpa nama).
+- `src/background/service-worker.js`: relay `timeControl`, `clockFraction`, `historyUci` ke offscreen.
+- `src/content/content.js`: `historyUci` = 20 ply terakhir dari `gameMoves`; `timeControl` diturunkan dari jam (`getClockState`: `round(max(self,opp)/1000)+increment`, di-reset di `resetScoreboard`).
+- `src/offscreen/offscreen.html`: script `../lib/otter/otter-engine.js`.
+- `src/options/options.html`: opsi `otter-15m` di dropdown Model Maia-3.
+
+### Tes
+- Bagian 18b: keberadaan adapter + pesan `OTTER_POLICY`/`OTTER_ENGINE_READY`, opt-in `otter-15m`, guard Maia dilewati, `historyUci`/`timeControl` di content + service worker, opsi UI. `node tests/run_tests.js` => `ALL TESTS PASSED!`.
+- Versi -> 1.11.0 (manifest, badge popup, fallback Options).
+
 ## v1.10.0 — Profil Pemain Empiris: Variabel Human-Move dari 227k Partai Asli (2026-12-30) `[opencode / BARISKA PROJECT]`
 
 Sistem human-move kini punya dukungan data partai manusia nyata dan sistem profil tersendiri ala TitanChess (profil terkunci per akun), dibangun dari dataset `tools/chess_dataset` (witty_alien, masruri, gothamchess, seanwinshand).

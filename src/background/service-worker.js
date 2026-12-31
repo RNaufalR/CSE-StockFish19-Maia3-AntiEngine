@@ -94,6 +94,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                         calibrationReset: Boolean(request.calibrationReset),
                         maiaEnabled: request.maiaEnabled !== undefined ? Boolean(request.maiaEnabled) : true,
                         maiaModel: result.maiaModel || 'maia3-5m.fp16.onnx',
+                        timeControl: request.timeControl || null,
+                        historyUci: Array.isArray(request.historyUci) ? request.historyUci : [],
                         bookRespectCalibration: result.bookRespectCalibration !== undefined ? Boolean(result.bookRespectCalibration) : true,
                         maiaEloSelf: request.maiaEloSelf ?? 1500,
                         maiaEloOppo: request.maiaEloOppo ?? 1500,
